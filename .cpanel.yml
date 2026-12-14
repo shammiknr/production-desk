@@ -1,0 +1,7 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/rockblas/fractionbh.com/photographer/
+    - /bin/mkdir -p $DEPLOYPATH
+    - /bin/cp -R index.html sw.js manifest.webmanifest .htaccess README.txt $DEPLOYPATH
+    - /bin/cp -R icons api $DEPLOYPATH
