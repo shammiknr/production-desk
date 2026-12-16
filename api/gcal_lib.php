@@ -22,6 +22,11 @@ function gc_ep(string $k): string {
 }
 function gc_cfg(): ?array {
   $c = cfg(); $id = trim((string)($c['google_client_id'] ?? '')); $sec = trim((string)($c['google_client_secret'] ?? ''));
+  if ($id === '' || $sec === '') {                       // keys pasted in the app (More → Google Calendar)
+    $q = db()->prepare('SELECT k, v FROM pd_kv WHERE k IN (?, ?)'); $q->execute(['gc_id', 'gc_secret']);
+    $kv = []; foreach ($q->fetchAll() as $r) $kv[$r['k']] = (string)$r['v'];
+    $id = trim($kv['gc_id'] ?? ''); $sec = trim($kv['gc_secret'] ?? '');
+  }
   return ($id !== '' && $sec !== '') ? ['id' => $id, 'secret' => $sec] : null;
 }
 function gc_redirect(): string {

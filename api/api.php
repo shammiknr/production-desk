@@ -363,7 +363,18 @@ try {
       if ($r) { $q = db()->prepare('SELECT COUNT(*) FROM pd_gcal_ev WHERE studio_id = ? AND user_id = ?'); $q->execute([$A['sid'], $A['uid']]); $n = (int)$q->fetchColumn(); }
       $admin = in_array($A['role'], ['owner', 'admin'], true);
       out(['available' => (bool)$c, 'redirect' => $admin ? gc_redirect() : '', 'connected' => (bool)$r, 'email' => $r['email'] ?? '',
-           'last_sync' => (int)($r['last_sync'] ?? 0), 'error' => (string)($r['last_error'] ?? ''), 'events' => $n]);
+           'last_sync' => (int)($r['last_sync'] ?? 0), 'error' => (string)($r['last_error'] ?? ''), 'events' => $n,
+           'server_admin' => upd_is_server_admin($A['uid']), 'scope' => 'https://www.googleapis.com/auth/calendar.app.created']);
+    }
+
+    case 'gcal_keys': {
+      $A = auth(); if (!upd_is_server_admin($A['uid'])) fail('Only the server admin can change this', 403);
+      $id = trim((string)($in['client_id'] ?? '')); $sec = trim((string)($in['client_secret'] ?? ''));
+      if ($id === '' && $sec === '' && !empty($in['clear'])) { db()->prepare("DELETE FROM pd_kv WHERE k IN ('gc_id','gc_secret')")->execute(); out(['ok' => true]); }
+      if (!preg_match('/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/', $id)) fail('Client ID should end with .apps.googleusercontent.com');
+      if (strlen($sec) < 20 || strlen($sec) > 100 || preg_match('/\s/', $sec)) fail('That Client secret does not look right. It usually starts with GOCSPX-');
+      upd_kv_set('gc_id', $id); upd_kv_set('gc_secret', $sec);
+      out(['ok' => true]);
     }
 
     case 'gcal_start': {

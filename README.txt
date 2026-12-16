@@ -121,7 +121,8 @@ This needs a free "OAuth client" from Google. You do it once, for the whole app 
    Create → copy the Client ID and the Client secret.
 6. Audience → "Publish app" (In production). If you leave it in Testing, only test users you list can
    connect and Google disconnects everyone after 7 days.
-7. File Manager → api/config.php → Edit. Add these two lines before the last  ];  and save:
+7. EASIER: in the app, More → Google Calendar shows these steps with buttons and lets you paste the two keys there.
+   (Or: File Manager → api/config.php → Edit. Add these two lines before the last  ];  and save:)
        'google_client_id'     => 'PASTE-CLIENT-ID.apps.googleusercontent.com',
        'google_client_secret' => 'PASTE-CLIENT-SECRET',
 8. In the app: More → Google Calendar → "Connect Google Calendar" → choose the Google account → Allow.
@@ -169,7 +170,7 @@ SELLING IT TO OTHER STUDIOS
 
 UPDATING THE APP LATER
 1. Upload the new index.html (and any other changed files), replacing the old ones.
-2. Edit sw.js and raise the number in  pd-v37  (pd-v38, pd-v39 …) so phones load the new version.
+2. Edit sw.js and raise the number in  pd-v38  (pd-v39, pd-v40 …) so phones load the new version.
 Never replace api/config.php – it holds your database password.
 
 
