@@ -8,6 +8,7 @@ declare(strict_types=1);
 require __DIR__ . '/db.php';
 require __DIR__ . '/push.php';
 require __DIR__ . '/gcal_lib.php';
+require __DIR__ . '/update_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -80,6 +81,7 @@ function me_payload(int $uid, int $sid): array {
     'studio' => $cur ? ['id' => (int)$cur['id'], 'name' => $cur['name']] : null,
     'role' => $cur ? $cur['role'] : null,
     'studios' => array_map(fn($x) => ['id' => (int)$x['id'], 'name' => $x['name'], 'role' => $x['role']], $studios),
+    'server_admin' => upd_is_server_admin($uid),
     'members' => array_map(fn($x) => ['id' => (int)$x['id'], 'name' => $x['name'], 'email' => $x['email'], 'role' => $x['role']], $m instanceof PDOStatement ? $m->fetchAll() : []),
   ];
 }
@@ -261,6 +263,32 @@ try {
       $pdo->commit();
       db()->prepare('UPDATE pd_sessions SET studio_id = ? WHERE token_hash = ?')->execute([$sid, $A['th']]);
       out(['me' => me_payload($A['uid'], $sid)]);
+    }
+
+    case 'update_status': {
+      $A = auth(); $adm = upd_is_server_admin($A['uid']); $st = upd_status();
+      if (!$adm) $st = ['version' => $st['version'], 'last_update' => $st['last_update'], 'message' => $st['message']];
+      out($st + ['is_admin' => $adm]);
+    }
+
+    case 'update_settings': {
+      $A = auth(); if (!upd_is_server_admin($A['uid'])) fail('Only the server admin can change this', 403);
+      $repo = trim((string)($in['repo'] ?? '')); $tok = trim((string)($in['token'] ?? ''));
+      if (!preg_match('#^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$#', $repo)) fail('Repository should look like  username/production-desk');
+      if ($tok !== '' && !preg_match('/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/', $tok)) fail('That does not look like a GitHub key. It starts with github_pat_');
+      upd_kv_set('upd_repo', $repo); if ($tok !== '') upd_kv_set('upd_token', $tok);
+      out(['result' => upd_run(true), 'status' => upd_status()]);
+    }
+
+    case 'update_now': {
+      $A = auth(); if (!upd_is_server_admin($A['uid'])) fail('Only the server admin can do this', 403);
+      out(['result' => upd_run(!empty($in['force'])), 'status' => upd_status()]);
+    }
+
+    case 'update_ping': {
+      $A = auth();
+      if (!in_array($A['role'], ['owner', 'admin'], true) || (int)upd_kv_get('upd_check') > now_ms() - 15 * 60000) out(['result' => ['status' => 'skipped']]);
+      out(['result' => upd_run(false)]);
     }
 
     case 'switch': {

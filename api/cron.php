@@ -88,3 +88,6 @@ foreach ($sids as $sid) {
 }
 if (random_int(1, 20) === 1) db()->prepare('DELETE FROM pd_sent WHERE at < ?')->execute([now_ms() - 120 * 86400000]);
 echo 'ok, studios checked: ' . count($sids) . ", notifications delivered: $sent\n";
+
+// Self-update from GitHub (when set up in the app: More → App updates)
+try { require_once __DIR__ . '/update_lib.php'; if ((int)upd_kv_get('upd_check') < now_ms() - 10 * 60000) upd_run(false); } catch (Throwable $e) { error_log('[production-desk update] ' . $e->getMessage()); }

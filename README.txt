@@ -96,6 +96,15 @@ What gets sent, and when (studio time zone, set in Company profile → Currency 
 - Morning summary ........ between 7:30 and 10 am, only when there is something to report
 
 
+AUTOMATIC APP UPDATES (no cPanel, no zip)
+- One time, in the app: More → App updates (only the first account created on the server sees it).
+  Paste a GitHub fine-grained key with "Contents: Read-only" access to the production-desk repository.
+- After that the server checks GitHub when an owner/admin opens the app (every 15 minutes at most) and
+  also from the reminder cron job, downloads new versions and installs them. The app then reloads itself.
+- api/config.php, api/install.lock and your data are never changed. Nothing is deleted.
+- Needs the PHP "zip" extension (on by default at most hosts).
+- cPanel → Git Version Control → Deploy HEAD Commit still works too, as a backup.
+
 AUTOMATIC GOOGLE CALENDAR (jobs go into Google the moment they are saved)
 This needs a free "OAuth client" from Google. You do it once, for the whole app (about 15 minutes).
 1. Open https://console.cloud.google.com and sign in with the Google account that will own the app.
@@ -160,7 +169,7 @@ SELLING IT TO OTHER STUDIOS
 
 UPDATING THE APP LATER
 1. Upload the new index.html (and any other changed files), replacing the old ones.
-2. Edit sw.js and raise the number in  pd-v33  (pd-v34, pd-v35 …) so phones load the new version.
+2. Edit sw.js and raise the number in  pd-v34  (pd-v35, pd-v36 …) so phones load the new version.
 Never replace api/config.php – it holds your database password.
 
 

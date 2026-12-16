@@ -374,7 +374,30 @@ const CK=()=>'pd.cache.'+(ME&&ME.studio?ME.studio.id:'0');
 function resetS(){S.jobs={};S.crew={};S.gear={};S.clients={};S.settings={};since=0;outbox=[]}
 function saveCache(){try{localStorage.setItem(CK(),JSON.stringify({S,since}));localStorage.setItem(CK()+'.out',JSON.stringify(outbox))}catch(e){}}
 function loadCache(){resetS();try{const c=JSON.parse(localStorage.getItem(CK())||'null');if(c&&c.S){for(const k of['jobs','crew','gear','clients'])S[k]=c.S[k]||{};S.settings=c.S.settings||{};since=c.since||0}outbox=JSON.parse(localStorage.getItem(CK()+'.out')||'[]')}catch(e){}}
-function setMe(m){ME=m;try{localStorage.setItem('pd.me',JSON.stringify(m))}catch(e){}}
+function setMe(m){ME=m;try{localStorage.setItem('pd.me',JSON.stringify(m))}catch(e){}if(!updPinged){updPinged=true;setTimeout(updPing,4000)}}
+let updPinged=false,UPD=null,updBusy='';
+function updPing(){if(!ME||!['owner','admin'].includes(ME.role))return;let last=0;try{last=+localStorage.getItem('pd.updping')||0}catch(e){}if(Date.now()-last<15*60000)return;try{localStorage.setItem('pd.updping',String(Date.now()))}catch(e){}
+  call('update_ping',{}).then(r=>{if(r.result&&r.result.status==='updated'){toast('App updated – reloading…');setTimeout(()=>location.reload(),1500)}}).catch(()=>{})}
+function updLoad(){call('update_status',{}).then(r=>{UPD=r;if(location.hash==='#updates')render(true)}).catch(e=>{UPD={err:e.message};render(true)})}
+function updScr(){
+  if(!UPD){setTimeout(updLoad);return bar(back('more'),'App updates','')+`<div class="pad"><div class="card muted sm">Checking…</div></div>`}
+  const u=UPD,ok=u.has_token&&!u.error,ago=ms=>ms?agoT(ms):'never';
+  if(!u.is_admin)return bar(back('more'),'App updates','')+`<div class="pad"><div class="card"><b>Version ${esc(u.version||'')}</b><p class="muted sm" style="margin-bottom:0">Updates are installed automatically. Last update ${esc(ago(u.last_update))}.</p></div></div>`;
+  return bar(back('more'),'App updates','')+`<div class="pad">
+  <div class="card"><div class="ledl"><b>${led(u.error?'r blink':ok?'g':'a')} ${u.error?'Update problem':ok?'Automatic updates are on':'Not set up yet'}</b></div>
+  <p class="muted sm" style="margin:6px 0 0">Version <b>${esc(u.version||'?')}</b>${u.sha?` · ${esc(u.sha)}`:''}<br>Last update ${esc(ago(u.last_update))}${u.message?` – ${esc(u.message)}`:''}<br>Last check ${esc(ago(u.last_check))}</p>
+  ${u.error?`<p class="sm neg" style="margin:8px 0 0">${esc(u.error)}</p>`:''}
+  ${u.zip===false?`<p class="sm neg" style="margin:8px 0 0">Your server is missing the PHP “zip” extension. Ask your host to enable it.</p>`:''}
+  ${u.has_token?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px"><button class="btn red" data-a="updnow" ${updBusy?'disabled':''}>${updBusy==='now'?'Checking…':'Check now'}</button><button class="btn" data-a="updforce" ${updBusy?'disabled':''}>${updBusy==='force'?'Installing…':'Reinstall latest'}</button></div>`:''}
+  <p class="muted sm" style="margin:10px 0 0">The app checks GitHub when an owner opens it (every 15 minutes at most) and installs new versions by itself. Your settings file and data are never changed.</p></div>
+  <div class="sh"><h2>${u.has_token?'GitHub connection':'Set up (once)'}</h2></div>
+  <div class="card">
+  ${u.has_token?'':`<ol class="sm" style="margin:0 0 12px;padding-left:20px;line-height:1.6"><li>On GitHub open <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>.</li><li>Name it <b>Production Desk server</b>, set Expiration to <b>No expiration</b> (or the longest offered).</li><li>Repository access: <b>Only select repositories</b> → <b>production-desk</b>.</li><li>Permissions → Repository permissions → <b>Contents: Read-only</b>.</li><li>Tap <b>Generate token</b>, copy it and paste it below.</li></ol>`}
+  <label class="fl"><span>Repository</span><input id="updRepo" value="${esc(u.repo||'shammiknr/production-desk')}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+  <label class="fl"><span>${u.has_token?'New GitHub key (leave empty to keep the current one)':'GitHub key'}</span><input id="updTok" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <button class="btn red wide" data-a="updsave" ${updBusy?'disabled':''}>${updBusy==='save'?'Saving and installing…':u.has_token?'Save':'Save and install latest'}</button>
+  <p class="muted sm" style="margin:10px 0 0">The key can only read this one repository. It is stored on your server and never shown again.</p></div></div>`;
+}
 function setNet(ok){const n=outbox.length;netState=ok?(n?'saving':'ok'):'off';paintNet();note(ok?'':`Offline – ${n?n+' change'+(n>1?'s':'')+' will sync':'showing saved data'} when you’re back online.`)}
 function queue(op,col,id,data){outbox=outbox.filter((o,i)=>(flushing&&i===0)||!(o.col===col&&o.id===id));outbox.push(data===undefined?{op,col,id}:{op,col,id,data});saveCache();if(netState==='ok'){netState='saving';paintNet()}flush()}
 function put(col,id,obj){if(col==='jobs'&&obj&&obj.quoteStatus==='Sent'&&!obj.quoteSent)obj.quoteSent=today();if(col==='settings'){S.settings=obj;id='main'}else S[col][id]=obj;render(true);queue('put',col,id,obj)}
@@ -461,7 +484,7 @@ function note(t){const n=$('#note');n.textContent=t;n.hidden=!t}
 let tt;function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,2400)}
 
 /* ---------- screens ---------- */
-const route=()=>{const h=location.hash.slice(1);if(h.startsWith('job-'))return{t:'job',id:h.slice(4)};if(h.startsWith('client-'))return{t:'client',id:h.slice(7)};return{t:['home','jobs','crew','gear','settings','cal','clients','more','expenses','accounts','gcal','team','account','notifs'].includes(h)?h:'home'}};
+const route=()=>{const h=location.hash.slice(1);if(h.startsWith('job-'))return{t:'job',id:h.slice(4)};if(h.startsWith('client-'))return{t:'client',id:h.slice(7)};return{t:['home','jobs','crew','gear','settings','cal','clients','more','expenses','accounts','gcal','updates','team','account','notifs'].includes(h)?h:'home'}};
 let netState='ok';
 const NETL={ok:['g','All changes saved'],saving:['a blink','Saving changes…'],off:['r','Offline – changes will sync later']};
 const led=(c,label)=>`<i class="led ${c}"${label?` role="img" aria-label="${esc(label)}" title="${esc(label)}"`:' aria-hidden="true"'}></i>`;
@@ -963,7 +986,7 @@ async function icsDownload(btn){
 function moreScr(){
   const c=cfg(),n=o=>Object.keys(o).length;
   const row=(h,i,t,s)=>`<a class="li" href="#${h}" style="color:inherit;text-decoration:none"><span class="av">${ic(i,20)}</span><span class="lt"><b>${t}</b><small>${s}</small></span></a>`;
-  return bar('','More','')+`<div class="pad"><div class="card list">${row('crew','users','Crew',`${n(S.crew)} ${n(S.crew)===1?'person':'people'} · day rates & assignments`)}${row('expenses','money','Expenses','Monthly spend across all jobs, by category')}${row('gear','cam','Kit',`${n(S.gear)} item${n(S.gear)===1?'':'s'} · availability & costs`)}${row('settings','gear','Company profile','Logo, VAT, bank, quote & invoice format')}${row('gcal','sync','Google Calendar','Sync your bookings to Google Calendar')}<button class="li" data-a="skin"><span class="av">${ic('cam',20)}</span><span class="lt"><b>Appearance</b><small>${esc((SKINS.find(x=>x[0]===skin)||SKINS[0])[1])} theme</small></span></button></div>
+  return bar('','More','')+`<div class="pad"><div class="card list">${row('crew','users','Crew',`${n(S.crew)} ${n(S.crew)===1?'person':'people'} · day rates & assignments`)}${row('expenses','money','Expenses','Monthly spend across all jobs, by category')}${row('gear','cam','Kit',`${n(S.gear)} item${n(S.gear)===1?'':'s'} · availability & costs`)}${row('settings','gear','Company profile','Logo, VAT, bank, quote & invoice format')}${row('gcal','sync','Google Calendar','Sync your bookings to Google Calendar')}${ME&&ME.server_admin?row('updates','sync','App updates','Installs new versions from GitHub by itself'):''}<button class="li" data-a="skin"><span class="av">${ic('cam',20)}</span><span class="lt"><b>Appearance</b><small>${esc((SKINS.find(x=>x[0]===skin)||SKINS[0])[1])} theme</small></span></button></div>
   <div class="sh"><h2>Team & account</h2></div><div class="card list">${row('team','users','Team',ME?`${ME.members.length} ${ME.members.length===1?'person':'people'} · invite your crew or partner`:'Invite your crew or partner')}${row('notifs','bell','Notifications','Shoot reminders, new jobs, payments')}${row('account','user','Account',ME?esc(ME.user.name+' · '+ME.user.email):'Your login')}</div>
   <div class="sh"><h2>Your data</h2></div><div class="card list"><button class="li" data-a="backup"><span class="av">${ic('doc',20)}</span><span class="lt"><b>Download backup</b><small>All jobs, clients, crew, kit and settings as a file</small></span></button><label class="li" for="restoreIn" tabindex="0" style="cursor:pointer"><span class="av">${ic('back',20).replace('<svg','<svg style="transform:rotate(90deg)"')}</span><span class="lt"><b>Restore backup</b><small>Bring in a backup file, e.g. from the Claude version</small></span></label></div>
   <p class="muted sm" style="margin-top:16px">${esc(ME&&ME.studio?ME.studio.name:c.company)} · signed in as ${esc(ME?ME.user.email:'')}</p></div>`;
@@ -978,10 +1001,10 @@ function render(force){
   const a=document.activeElement;
   if(!force&&a&&a.closest&&a.closest('#app input,#app textarea'))return;
   const r=route(),y=scrollY;
-  document.querySelectorAll('#tabs a').forEach(x=>x.classList.toggle('on',x.dataset.t===({job:'jobs',client:'clients',crew:'more',gear:'more',settings:'more',expenses:'accounts',gcal:'more',team:'more',account:'more',notifs:'more'}[r.t]||r.t)));
+  document.querySelectorAll('#tabs a').forEach(x=>x.classList.toggle('on',x.dataset.t===({job:'jobs',client:'clients',crew:'more',gear:'more',settings:'more',expenses:'accounts',gcal:'more',updates:'more',team:'more',account:'more',notifs:'more'}[r.t]||r.t)));
   if(isCrew()!==(document.body.dataset.role==='crew')){document.body.dataset.role=isCrew()?'crew':'admin';tabs()}
   if(isCrew()){$('#app').innerHTML=r.t==='job'?crewJobScr(r.id):r.t==='cal'?calScr():r.t==='more'?crewMore():r.t==='notifs'?notifScr():r.t==='gcal'?gcalScr():r.t==='account'?accountScr():crewHome();scrollTo(0,y);return}
-  $('#app').innerHTML=r.t==='job'?jobScr(r.id):r.t==='client'?clientScr(r.id):({home,jobs,crew:crewScr,gear:gearScr,settings:settingsScr,cal:calScr,clients:clientsScr,more:moreScr,expenses:expScr,accounts:acctScr,gcal:gcalScr,team:teamScr,account:accountScr,notifs:notifScr}[r.t])();
+  $('#app').innerHTML=r.t==='job'?jobScr(r.id):r.t==='client'?clientScr(r.id):({home,jobs,crew:crewScr,gear:gearScr,settings:settingsScr,cal:calScr,clients:clientsScr,more:moreScr,expenses:expScr,accounts:acctScr,gcal:gcalScr,updates:updScr,team:teamScr,account:accountScr,notifs:notifScr}[r.t])();
   fitKp();scrollTo(0,y);
 }
 function fitKp(){document.querySelectorAll('.kp.kpn .card b').forEach(b=>{b.style.fontSize='';let f=parseFloat(getComputedStyle(b).fontSize),n=0;while(b.scrollWidth>b.clientWidth+1&&f>14&&n++<30){f-=1;b.style.setProperty('font-size',f+'px','important')}})}
@@ -1250,6 +1273,8 @@ case'newgear':quickGear();break;
   case'accname':formSheet({title:'Your name',fields:[{k:'name',l:'Name',v:ME.user.name}],save:v=>{if(!v.name.trim())return toast('Add a name'),false;call('account',{name:v.name}).then(r=>{setMe(r.me);render(true);toast('Saved')}).catch(e=>toast(e.message))}});break;
   case'accpass':formSheet({title:'Change password',fields:[{k:'old_password',l:'Current password',t:'password'},{k:'new_password',l:'New password (8+ characters)',t:'password'}],save:v=>{if(v.new_password.length<8)return toast('New password must be at least 8 characters'),false;call('account',v).then(r=>{setMe(r.me);toast('Password changed')}).catch(e=>toast(e.message))}});break;
   case'studionew':formSheet({title:'New studio',saveLabel:'Create studio',fields:[{k:'name',l:'Studio name',v:'',ph:'e.g. Lumen Weddings'}],save:v=>{const n=(v.name||'').trim();if(!n)return toast('Give the studio a name'),false;saveCache();call('studio_new',{name:n}).then(r=>{setMe(r.me);loadCache();loading=!since;location.hash='home';render(true);pull();toast(n+' created – you are the owner')}).catch(e=>toast(e.message))}});break;
+case'updnow':case'updforce':{updBusy=b.dataset.a==='updnow'?'now':'force';render(true);call('update_now',{force:updBusy==='force'}).then(r=>{UPD=Object.assign({is_admin:true},r.status);const x=r.result||{};toast(x.status==='updated'?'Updated – reloading…':x.message||'Done');if(x.status==='updated')setTimeout(()=>location.reload(),1500)}).catch(e=>toast(e.message)).finally(()=>{updBusy='';render(true)});break}
+case'updsave':{const repo=($('#updRepo')||{}).value||'',token=(($('#updTok')||{}).value||'').trim();updBusy='save';render(true);call('update_settings',{repo:repo.trim(),token}).then(r=>{UPD=Object.assign({is_admin:true},r.status);const x=r.result||{};toast(x.status==='updated'?'Saved and installed – reloading…':x.status==='current'?'Saved – already up to date':x.message||'Saved');if(x.status==='updated')setTimeout(()=>location.reload(),1500)}).catch(e=>toast(e.message)).finally(()=>{updBusy='';render(true)});break}
 case'switch':{const id=+b.dataset.id;if(ME.studio&&id===ME.studio.id)break;saveCache();call('switch',{studio_id:id}).then(r=>{setMe(r.me);loadCache();loading=!since;location.hash='home';render(true);pull()}).catch(e=>toast(e.message));break}
   case'logout':if(outbox.length)arm(b,'Unsynced changes – tap again',()=>signOut());else signOut();break;
   case'restorego':doRestore(b);break;
