@@ -96,15 +96,13 @@ What gets sent, and when (studio time zone, set in Company profile → Currency 
 - Morning summary ........ between 7:30 and 10 am, only when there is something to report
 
 
-EXPOSING (share jobs with other studios on this server)
-- Each studio has a code on More → Exposing. Give it to studios that want to send you work.
-- To send work: Crew → + → Type "Studio" → their code. Then put that studio on a job like any crew member.
-- They see it under Exposing → "Offered to you" and tap Accept or Decline. Accepted jobs go into their jobs
-  and calendar (and their Google Calendar sync), with their own crew and kit. No prices are ever shared.
-- Changing the job updates their copy; removing them or cancelling/deleting the job cancels their copy.
-- Works both ways: they can add your studio with your code.
-- Freelancers: Crew → "Invite a freelancer" sends a link. They sign up with their own free studio and you are
-  connected both ways automatically (each appears in the other's Crew as a Studio). Crew logins are no longer offered.
+EXPOSING CALLS (freelancers)
+- Crew is Staff or Freelancer. For a freelancer add their WhatsApp number and, if they use Production Desk,
+  the email they log in with.
+- On a job, the "Exposing calls" card has a Call button for each freelancer: it sends date, time, place and
+  role on WhatsApp (and in their app if the email matches a login). No prices or client details.
+- Mark their answer: Called / Confirmed / Declined. Freelancers see calls under More → Exposing calls and can
+  tap "Add to my jobs". Changing the job updates their call; removing them or cancelling the job cancels it.
 
 AUTOMATIC APP UPDATES (no cPanel, no zip)
 - One time, in the app: More → App updates (only the first account created on the server sees it).
@@ -180,7 +178,7 @@ SELLING IT TO OTHER STUDIOS
 
 UPDATING THE APP LATER
 1. Upload the new index.html (and any other changed files), replacing the old ones.
-2. Edit sw.js and raise the number in  pd-v42  (pd-v43, pd-v44 …) so phones load the new version.
+2. Edit sw.js and raise the number in  pd-v43  (pd-v44, pd-v45 …) so phones load the new version.
 Never replace api/config.php – it holds your database password.
 
 

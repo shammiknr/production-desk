@@ -9,7 +9,7 @@ require __DIR__ . '/db.php';
 require __DIR__ . '/push.php';
 require __DIR__ . '/gcal_lib.php';
 require __DIR__ . '/update_lib.php';
-require __DIR__ . '/share_lib.php';
+require __DIR__ . '/calls_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -129,14 +129,11 @@ register_shutdown_function(function () {
   elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
   foreach ($PUSH_QUEUE as $fn) { try { $fn(); } catch (Throwable $e) { error_log('[production-desk push] ' . $e->getMessage()); } }
 });
-/** Exposing: update shares with partner studios after jobs change, then notify (after the response). */
-function sync_shares(int $sid, array $ids): void {
-  global $PUSH_QUEUE, $SH_TOUCHED;
-  $notes = [];
-  foreach (array_unique($ids) as $id) { try { $notes = array_merge($notes, sh_sync_job($sid, (string)$id, doc_get($sid, 'jobs', (string)$id))); } catch (Throwable $e) { error_log('[production-desk share] ' . $e->getMessage()); } }
-  if ($notes) $PUSH_QUEUE[] = function () use ($notes) { sh_send($notes); };
-  foreach ((array)$SH_TOUCHED as [$to, $mid]) queue_gcal((int)$to, [(string)$mid]);
-  $SH_TOUCHED = [];
+/** Exposing calls: keep freelancers' copies in step with the job, notify after the response. */
+function sync_calls(int $sid, array $ids): void {
+  global $PUSH_QUEUE; $out = [];
+  foreach (array_unique($ids) as $id) { try { $out = array_merge($out, calls_sync_job($sid, (string)$id, doc_get($sid, 'jobs', (string)$id))); } catch (Throwable $e) { error_log('[production-desk calls] ' . $e->getMessage()); } }
+  if ($out) $PUSH_QUEUE[] = function () use ($out) { foreach ($out as [$uid, $t, $b]) call_notify((int)$uid, $t, $b); };
 }
 function queue_gcal(int $sid, array $ids): void {
   global $PUSH_QUEUE;
@@ -194,8 +191,7 @@ try {
       out(['allow_signup' => (bool)(cfg()['allow_signup'] ?? true)]);
 
     case 'signup': {
-      $refSid = !empty($in['ref']) ? sh_sid_by_code((string)$in['ref']) : 0;          // freelancer invite link
-      if (!$refSid && !(cfg()['allow_signup'] ?? true)) fail('New sign-ups are closed. Ask a studio owner for an invite link.', 403);
+      if (!(cfg()['allow_signup'] ?? true)) fail('New sign-ups are closed. Ask a studio owner for an invite link.', 403);
       if (too_many('signup|' . $ip, 5, 3600000)) fail('Too many sign-ups from this network. Try again later.', 429);
       $studio = str_in($in, 'studio', 120); $name = str_in($in, 'name', 120);
       $email = check_email(str_in($in, 'email', 190)); $pass = (string)($in['password'] ?? ''); check_password($pass);
@@ -208,7 +204,6 @@ try {
       $pdo->prepare('INSERT INTO pd_members (studio_id, user_id, role, created_at) VALUES (?,?,?,?)')->execute([$sid, $uid, 'owner', now_ms()]);
       put_doc(['sid' => $sid, 'uid' => $uid], 'settings', 'main', ['company' => $studio]);
       $pdo->commit();
-      if ($refSid) { try { sh_connect($refSid, $sid); } catch (Throwable $e) { error_log('[production-desk share] ' . $e->getMessage()); } }
       signed_in($uid, $sid);
     }
 
@@ -303,48 +298,13 @@ try {
       out(['result' => upd_run(false)]);
     }
 
-    case 'exposing': { $A = auth(); no_crew($A); out(sh_overview($A['sid'])); }
-
-    case 'partner_add': {
-      $A = auth(); no_crew($A); ensure_shares();
-      if (too_many('partner|' . $A['sid'], 20, 3600000)) fail('Too many tries. Wait a while and try again.', 429);
-      note_attempt('partner|' . $A['sid']);
-      $p = sh_sid_by_code((string)($in['code'] ?? ''));
-      if (!$p) fail('No studio has that code. Check it and try again.');
-      if ($p === $A['sid']) fail('That is your own studio code');
-      db()->prepare('INSERT IGNORE INTO pd_partners (studio_id, partner_id, created_at) VALUES (?,?,?)')->execute([$A['sid'], $p, now_ms()]);
-      out(['sid' => $p, 'name' => sh_studio_name($p)]);
-    }
-
-    case 'ref_info': {
-      if (too_many('refinfo|' . $ip, 60, 3600000)) fail('Too many tries', 429);
-      note_attempt('refinfo|' . $ip);
-      $p = sh_sid_by_code((string)($in['code'] ?? '')); if (!$p) fail('This invite link is not valid', 404);
-      out(['studio' => sh_studio_name($p)]);
-    }
-
-    case 'partner_connect': {
+    case 'expo_call': {
       $A = auth(); no_crew($A);
-      $p = sh_sid_by_code((string)($in['code'] ?? '')); if (!$p) fail('This invite link is not valid', 404);
-      if ($p === $A['sid']) fail('That is your own studio');
-      sh_connect($p, $A['sid']);
-      out(['name' => sh_studio_name($p)]);
+      global $PUSH_QUEUE;
+      out(call_send($A['sid'], (string)($in['job'] ?? ''), (string)($in['cid'] ?? '')));
     }
 
-    case 'partner_remove': {
-      $A = auth(); no_crew($A); ensure_shares();
-      db()->prepare('DELETE FROM pd_partners WHERE studio_id = ? AND partner_id = ?')->execute([$A['sid'], (int)($in['sid'] ?? 0)]);
-      out(['ok' => true]);
-    }
-
-    case 'share_respond': {
-      $A = auth(); no_crew($A);
-      global $PUSH_QUEUE, $SH_TOUCHED;
-      $notes = sh_respond($A['sid'], (int)($in['id'] ?? 0), !empty($in['accept']));
-      $PUSH_QUEUE[] = function () use ($notes) { sh_send($notes); };
-      foreach ((array)$SH_TOUCHED as [$to, $mid]) queue_gcal((int)$to, [(string)$mid]);
-      out(sh_overview($A['sid']));
-    }
+    case 'my_calls': { $A = auth(); out(['calls' => calls_for_user($A['uid'])]); }
 
     case 'switch': {
       $A = auth(); $sid = (int)($in['studio_id'] ?? 0);
@@ -378,7 +338,7 @@ try {
       $A = auth(); no_crew($A); [$col, $id] = check_doc_key($in);
       $old = $col === 'jobs' ? doc_get($A['sid'], 'jobs', $id) : null;
       $t = put_doc($A, $col, $id, $in['data'] ?? null);
-      if ($col === 'jobs' && is_array($in['data'] ?? null)) { queue_job_events($A, $id, $old, $in['data']); queue_gcal($A['sid'], [$id]); sync_shares($A['sid'], [$id]); }
+      if ($col === 'jobs' && is_array($in['data'] ?? null)) { queue_job_events($A, $id, $old, $in['data']); queue_gcal($A['sid'], [$id]); sync_calls($A['sid'], [$id]); }
       out(['updated_at' => $t]);
     }
 
@@ -498,20 +458,20 @@ try {
       $pdo = db(); $pdo->beginTransaction(); $n = 0;
       $jobIds = [];
       foreach ($docs as $d) { if (!is_array($d)) continue; [$col, $id] = check_doc_key($d); put_doc($A, $col, $id, $d['data'] ?? null); $n++; if ($col === 'jobs') $jobIds[] = $id; }
-      $pdo->commit(); queue_gcal($A['sid'], $jobIds); sync_shares($A['sid'], $jobIds); out(['saved' => $n]);
+      $pdo->commit(); queue_gcal($A['sid'], $jobIds); sync_calls($A['sid'], $jobIds); out(['saved' => $n]);
     }
 
     case 'del': {
       $A = auth(); no_crew($A); [$col, $id] = check_doc_key($in);
       db()->prepare('UPDATE pd_docs SET data = NULL, deleted = 1, updated_at = ?, updated_by = ? WHERE studio_id = ? AND col = ? AND id = ?')
           ->execute([now_ms(), $A['uid'], $A['sid'], $col, $id]);
-      if ($col === 'jobs') { queue_gcal($A['sid'], [$id]); sync_shares($A['sid'], [$id]); }
+      if ($col === 'jobs') { queue_gcal($A['sid'], [$id]); sync_calls($A['sid'], [$id]); }
       out(['ok' => true]);
     }
 
     case 'invite': {
       $A = auth(); need_admin($A);
-      $role = in_array($in['role'] ?? '', ['admin', 'member'], true) ? $in['role'] : 'member';   // freelancers join as their own studio instead of crew logins
+      $role = in_array($in['role'] ?? '', ['admin', 'member'], true) ? $in['role'] : 'member';   // freelancers get Exposing calls instead of crew logins
       if ($role === 'admin' && $A['role'] !== 'owner') fail('Only the owner can invite admins', 403);
       $code = random_code();
       db()->prepare('INSERT INTO pd_invites (code_hash, studio_id, role, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)')

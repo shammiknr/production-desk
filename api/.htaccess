@@ -1,5 +1,5 @@
 # Block direct access to everything except the API endpoint and the installer
-<FilesMatch "^(config\.php|config\.sample\.php|db\.php|push\.php|gcal_lib\.php|update_lib\.php|share_lib\.php|schema\.sql|install\.lock)$">
+<FilesMatch "^(config\.php|config\.sample\.php|db\.php|push\.php|gcal_lib\.php|update_lib\.php|calls_lib\.php|schema\.sql|install\.lock)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

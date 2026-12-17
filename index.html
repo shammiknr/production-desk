@@ -361,8 +361,6 @@ function conflicts(j,id){
 /* ---------- storage ---------- */
 /* ---------- server sync ---------- */
 const API='api/api.php';
-let refCode='',refName='';
-function refConnect(){if(!refCode||!auth)return;const c=refCode;if(!confirm(`Connect your studio with ${refName||'this studio'}? You’ll be able to send each other jobs.`)){refCode='';try{localStorage.removeItem('pd.ref')}catch(e){}return}call('partner_connect',{code:c}).then(r=>{toast('Connected with '+r.name);EXPO=null;expoLoad()}).catch(e=>toast(e.message)).finally(()=>{refCode='';try{localStorage.removeItem('pd.ref')}catch(e){}})}
 let auth=null,ME=null,since=0,outbox=[],flushing=false,pulling=false,authMode='login',joinCode='',joinInfo=null,cfgSignup=true;
 try{auth=JSON.parse(localStorage.getItem('pd.auth')||'null')}catch(e){}
 try{ME=JSON.parse(localStorage.getItem('pd.me')||'null')}catch(e){}
@@ -376,7 +374,7 @@ const CK=()=>'pd.cache.'+(ME&&ME.studio?ME.studio.id:'0');
 function resetS(){S.jobs={};S.crew={};S.gear={};S.clients={};S.settings={};since=0;outbox=[]}
 function saveCache(){try{localStorage.setItem(CK(),JSON.stringify({S,since}));localStorage.setItem(CK()+'.out',JSON.stringify(outbox))}catch(e){}}
 function loadCache(){resetS();try{const c=JSON.parse(localStorage.getItem(CK())||'null');if(c&&c.S){for(const k of['jobs','crew','gear','clients'])S[k]=c.S[k]||{};S.settings=c.S.settings||{};since=c.since||0}outbox=JSON.parse(localStorage.getItem(CK()+'.out')||'[]')}catch(e){}}
-function setMe(m){ME=m;try{localStorage.setItem('pd.me',JSON.stringify(m))}catch(e){}if(!updPinged){updPinged=true;setTimeout(updPing,4000);setTimeout(expoLoad,1500)}}
+function setMe(m){ME=m;try{localStorage.setItem('pd.me',JSON.stringify(m))}catch(e){}if(!updPinged){updPinged=true;setTimeout(updPing,4000);setTimeout(xcLoad,1500)}}
 let updPinged=false,UPD=null,updBusy='';
 function updPing(){if(!ME||!['owner','admin'].includes(ME.role))return;let last=0;try{last=+localStorage.getItem('pd.updping')||0}catch(e){}if(Date.now()-last<15*60000)return;try{localStorage.setItem('pd.updping',String(Date.now()))}catch(e){}
   call('update_ping',{}).then(r=>{if(r.result&&r.result.status==='updated'){toast('App updated – reloading…');setTimeout(()=>location.reload(),1500)}}).catch(()=>{})}
@@ -451,23 +449,19 @@ function showAuth(err){
   const f=(k,l,t='text',ac='',v='')=>`<label class="fl"><span>${l}</span><input data-af="${k}" type="${t}" autocomplete="${ac}" value="${esc(v)}" ${t==='email'?'inputmode="email" autocapitalize="off" spellcheck="false"':''}></label>`;
   let body;
   if(authMode==='join')body=`<h1>Join ${esc(joinInfo?joinInfo.studio:'a studio')}</h1><p class="muted">You’ve been invited as ${joinInfo&&joinInfo.role==='admin'?'an admin':'a team member'}. New here? Fill in everything. Already have an account? Just your email and password.</p>${f('name','Your name','text','name')}${f('email','Email','email','email',ME?ME.user.email:'')}${f('password','Password (8+ characters)','password','current-password')}<button class="btn red wide" type="submit">Join studio</button>${auth?'<p class="sm" style="text-align:center"><button class="lnk" type="button" data-a="auth-cancel">Not now</button></p>':''}`;
-  else if(authMode==='signup')body=`<h1>Create your studio</h1><p class="muted">${refName?`<b>${esc(refName)}</b> invited you. You’ll get your own free studio for your own jobs, and you’ll be connected so you can send each other work.`:'Your own private workspace – for studios and freelancers. Invite your team after.'}</p>${f('studio',refName?'Your studio or business name (your own name is fine)':'Studio or business name','text','organization')}${f('name','Your name','text','name')}${f('email','Email','email','email')}${f('password','Password (8+ characters)','password','new-password')}<button class="btn red wide" type="submit">Create account</button><p class="sm" style="text-align:center">Already have an account? <button class="lnk" type="button" data-a="auth-mode" data-v="login">Log in</button></p>`;
+  else if(authMode==='signup')body=`<h1>Create your studio</h1><p class="muted">Your own private workspace. Invite your team after.</p>${f('studio','Studio or business name','text','organization')}${f('name','Your name','text','name')}${f('email','Email','email','email')}${f('password','Password (8+ characters)','password','new-password')}<button class="btn red wide" type="submit">Create account</button><p class="sm" style="text-align:center">Already have an account? <button class="lnk" type="button" data-a="auth-mode" data-v="login">Log in</button></p>`;
   else body=`<h1>Welcome back</h1><p class="muted">Log in to your studio.</p>${f('email','Email','email','email')}${f('password','Password','password','current-password')}<button class="btn red wide" type="submit">Log in</button>${cfgSignup?`<p class="sm" style="text-align:center">New here? <button class="lnk" type="button" data-a="auth-mode" data-v="signup">Create a studio account</button></p>`:''}`;
   $('#app').innerHTML=`<div class="authw"><div class="authlogo"><span class="dot"></span>Production Desk</div><form class="card authc" id="authf" novalidate><div class="warn" id="autherr" role="alert" ${err?'':'hidden'}>${esc(err||'')}</div>${body}</form></div>`;
 }
 async function doAuth(){
   const v={};document.querySelectorAll('[data-af]').forEach(i=>v[i.dataset.af]=i.dataset.af==='password'?i.value:i.value.trim());
   const b=$('#authf button[type=submit]'),e=$('#autherr');b.disabled=true;e.hidden=true;
-  try{if(authMode==='signup'&&refCode)v.ref=refCode;const r=await call(authMode==='join'?'join':authMode,authMode==='join'?Object.assign(v,{code:joinCode}):v);if(authMode==='signup'&&refCode){refCode='';try{localStorage.removeItem('pd.ref')}catch(e){}}else if(refCode)setTimeout(refConnect,1500);signedIn(r)}
+  try{signedIn(await call(authMode==='join'?'join':authMode,authMode==='join'?Object.assign(v,{code:joinCode}):v))}
   catch(x){e.textContent=x.message;e.hidden=false;b.disabled=false}
 }
 async function init(){
   tabs();
   joinCode=(new URLSearchParams(location.search).get('join')||'').toLowerCase().replace(/[^a-f0-9]/g,'');
-  const rq=(new URLSearchParams(location.search).get('ref')||'').toUpperCase().replace(/[^A-Z0-9-]/g,'');
-  if(rq){try{localStorage.setItem('pd.ref',rq)}catch(e){}try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}}
-  try{refCode=localStorage.getItem('pd.ref')||''}catch(e){}
-  if(refCode){call('ref_info',{code:refCode}).then(r=>{refName=r.studio;if(!auth){authMode='signup';showAuth()}else refConnect()}).catch(()=>{refCode='';try{localStorage.removeItem('pd.ref')}catch(e){}})}
   call('config').then(r=>{cfgSignup=!!r.allow_signup;if(!auth&&authMode==='login'&&!$('#authf input:focus'))showAuth()}).catch(()=>{});
   let err='';
   if(joinCode){try{joinInfo=await call('invite_info',{code:joinCode});authMode='join'}catch(x){err=x.message;joinCode='';try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}}}
@@ -490,7 +484,7 @@ function note(t){const n=$('#note');n.textContent=t;n.hidden=!t}
 let tt;function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,2400)}
 
 /* ---------- screens ---------- */
-const route=()=>{const h=location.hash.slice(1);if(h.startsWith('job-'))return{t:'job',id:h.slice(4)};if(h.startsWith('client-'))return{t:'client',id:h.slice(7)};return{t:['home','jobs','crew','gear','settings','cal','clients','more','expenses','accounts','gcal','updates','exposing','team','account','notifs'].includes(h)?h:'home'}};
+const route=()=>{const h=location.hash.slice(1);if(h.startsWith('job-'))return{t:'job',id:h.slice(4)};if(h.startsWith('client-'))return{t:'client',id:h.slice(7)};return{t:['home','jobs','crew','gear','settings','cal','clients','more','expenses','accounts','gcal','updates','calls','team','account','notifs'].includes(h)?h:'home'}};
 let netState='ok';
 const NETL={ok:['g','All changes saved'],saving:['a blink','Saving changes…'],off:['r','Offline – changes will sync later']};
 const led=(c,label)=>`<i class="led ${c}"${label?` role="img" aria-label="${esc(label)}" title="${esc(label)}"`:' aria-hidden="true"'}></i>`;
@@ -527,7 +521,6 @@ function home(){
   const mAll=all.filter(x=>(x.j.date||'').slice(0,7)===m),mj=mAll.filter(x=>x.j.status!=='Lost'),mq=mAll.filter(x=>x.j.quoteNo||(x.j.quoteStatus&&x.j.quoteStatus!=='Not sent')),mc=mAll.filter(x=>['Confirmed','Shot','Editing','Delivered','Payment received','Closed'].includes(x.j.status));
   const mon=new Date().toLocaleDateString('en-GB',{month:'long'});
   const pend=live.filter(x=>x.j.status==='Delivered'&&!paidUp(x.j)&&!(x.j.invoiceNo&&x.c.due>0.0005)),payP=[...new Set([...pend,...owed])];
-  const expoIn=(EXPO&&EXPO.incoming||[]).filter(x=>x.status==='pending');
   const att=[...pend.map(x=>[x,`Delivered · payment not received`]),...owed.map(x=>[x,`Invoice ${x.j.invoiceNo} · unpaid`]),...quotes.map(x=>[x,`Quote sent · waiting for reply`]),...enq.map(x=>[x,`New enquiry · needs a quote`])].slice(0,6);
   return bar('',`<span class="dot"></span>${esc(cfg().company)}`,`<a class="icb" href="#settings" aria-label="Settings">${ic('gear')}</a>`)+`<div class="pad">
   <div class="muted sm">${h<12?'Good morning':h<17?'Good afternoon':'Good evening'}</div>
@@ -536,7 +529,7 @@ function home(){
   <div class="kp kpn"><div class="card${mj.length?'':' nosig'}">${led(mj.length?'g':'off')}<span>Jobs · ${esc(mon)}</span><b>${mj.length}</b></div><div class="card${mq.length?'':' nosig'}">${led(mq.length?'a':'off')}<span>Quoted</span><b>${mq.length}</b></div><div class="card${mc.length?'':' nosig'}">${led(mc.length?'g':'off')}<span>Converted</span><b>${mc.length}</b></div><div class="card${payP.length?' nosig':''}">${led(payP.length?'r blink':'g',payP.length?'Payments pending':'All paid')}<span>Payment pending</span><b>${payP.length}</b></div></div>
   <div class="sh"><h2>Next on set</h2><a class="lnk" href="#jobs">All jobs</a></div>
   ${loading?'<p class="muted">Loading…</p>':up.length?`<div class="sched">${up.map(x=>jc(x)).join('')}</div>`:empty(tj.length?'Nothing else coming up':'Nothing scheduled','Plan your next shoot in a few taps.',newBtn('Plan a shoot'))}
-  ${expoIn.length?`<div class="sh"><h2>Jobs offered to you</h2><a class="lnk" href="#exposing">Exposing</a></div><div class="card">${expoIn.slice(0,4).map(x=>`<a class="li" href="#exposing" style="color:inherit;text-decoration:none"><span class="av">${esc(initials(x.from))}</span><span class="lt"><b>${esc((x.v||{}).title||'Job')}</b><small>${esc(['From '+x.from,(x.v||{}).date?ddS(x.v.date):'',(x.v||{}).role].filter(Boolean).join(' · '))}</small></span>${led('a blink','Waiting for your answer')}</a>`).join('')}</div>`:''}
+  ${(()=>{const t=today(),L=(XCALLS||[]).filter(c=>c.status==='active'&&((c.v||{}).endDate||(c.v||{}).date||'9')>=t&&!xcAdded(c));return L.length?`<div class="sh"><h2>Exposing calls for you</h2><a class="lnk" href="#calls">All</a></div><div class="card list">${L.slice(0,3).map(c=>xcItem(c,false)).join('')}</div>`:''})()}
   ${att.length?`<div class="sh"><h2>Needs attention</h2></div><div class="card">${att.map(([x,s])=>`<button class="li" data-a="open" data-id="${esc(x.id)}"><span class="lt"><b>${esc(x.j.title||'Untitled')}</b><small>${esc(s)}</small></span>${ic('back',18).replace('<svg','<svg style="transform:scaleX(-1)"')}</button>`).join('')}</div>`:''}</div>`;
 }
 function jobList(){
@@ -555,8 +548,8 @@ function jobs(){
 function nextUse(kind,id){const key=kind==='crew'?'cid':'gid',t=today();return jobsArr().filter(x=>x.j.status!=='Lost'&&x.j.date&&endOf(x.j)>=t&&(x.j[kind]||[]).some(r=>r[key]===id)).sort(byDate)}
 function crewScr(){
   const list=Object.entries(S.crew).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||''));
-  return bar(back('more'),'Crew',`<button class="icb" data-a="crewedit" aria-label="Add person">${ic('plus')}</button>`)+`<div class="pad"><div class="card" style="margin-bottom:12px"><b class="sm">Freelancers</b><p class="muted sm" style="margin:4px 0 10px">Freelance photographers and videographers get their own free studio for their own work. Once they join from your link, they appear here as a Studio, and you can put them on jobs.</p><button class="btn red wide" data-a="frinv">${ic('plus',20)} Invite a freelancer</button></div>
-  ${list.length?`<div class="card list">${list.map(([id,p])=>{const u=nextUse('crew',id);return`<button class="li" data-a="crewedit" data-id="${esc(id)}"><span class="av">${esc(initials(p.name))}</span><span class="lt"><b>${esc(p.name||'Unnamed')}</b><small>${esc([p.linkSid?'Studio':'Staff',p.role,p.rate?mT(p.rate)+'/day':''].filter(Boolean).join(' · '))}</small></span><small class="muted ledl">${(()=>{const t=today(),on=u.length&&u[0].j.date<=t;return led(on?'r':u.length?'a':'g',on?'On a job today':u.length?'Booked soon':'Free')+(u.length?esc(on?'Today':ddS(u[0].j.date)):'Free')})()}</small></button>`}).join('')}</div>`:empty('No crew yet','Add the people you work with. You’ll pick them with one tap when planning a job.','<button class="btn red" data-a="crewedit">'+ic('plus',20)+' Add person</button>')}</div>`;
+  return bar(back('more'),'Crew',`<button class="icb" data-a="crewedit" aria-label="Add person">${ic('plus')}</button>`)+`<div class="pad">
+  ${list.length?`<div class="card list">${list.map(([id,p])=>{const u=nextUse('crew',id);return`<button class="li" data-a="crewedit" data-id="${esc(id)}"><span class="av">${esc(initials(p.name))}</span><span class="lt"><b>${esc(p.name||'Unnamed')}</b><small>${esc([p.type||'Staff',p.role,p.rate?mT(p.rate)+'/day':''].filter(Boolean).join(' · '))}</small></span><small class="muted ledl">${(()=>{const t=today(),on=u.length&&u[0].j.date<=t;return led(on?'r':u.length?'a':'g',on?'On a job today':u.length?'Booked soon':'Free')+(u.length?esc(on?'Today':ddS(u[0].j.date)):'Free')})()}</small></button>`}).join('')}</div>`:empty('No crew yet','Add the people you work with. You’ll pick them with one tap when planning a job.','<button class="btn red" data-a="crewedit">'+ic('plus',20)+' Add person</button>')}</div>`;
 }
 let gearTab='All',pickCat='All';
 function gearScr(){
@@ -618,7 +611,6 @@ function jobScr(id){
   <div class="meta">${ic('cal',17)} ${j.date?esc(ddS(j.date))+(jDays(j)>1?' → '+esc(ddS(endOf(j))):'')+(j.time?' · '+esc(tmr(j)):''):'Date not set'}</div>
   ${j.date&&j.status!=='Lost'?`<a class="meta gcl" href="${esc(gcalUrl(j))}" target="_blank" rel="noopener">${ic('plus',17)} <u>Add to Google Calendar</u></a>`:''}
   ${j.location?`<div class="meta">${ic('pin',17)} ${esc(j.location)}</div>`:''}
-  ${j.shared?sharedBanner(j):''}
   ${(()=>{const cl=Object.values(clientsAll()).find(x=>x.jobs.some(y=>y.id===id));return cl?`<a class="meta" href="#client-${esc(cl.id)}" style="text-decoration:none">${ic('user',17)} <u>${esc(j.client)}</u>${j.phone?' · '+esc(j.phone):''}</a>`:`<div class="meta">${ic('user',17)} No client</div>`})()}
   ${j.status!=='Lost'?`<div class="track">${FLOW.map((s,i)=>`<i class="${i<=si?'on':''}"></i>`).join('')}</div>`:''}
   ${nx?`<button class="btn red wide" data-a="next">${ic('check',20)} Mark as ${nx}</button>`:''}</div>
@@ -627,7 +619,8 @@ function jobScr(id){
   <div class="card money"><div><span>Total</span><b>${money(c.total)}</b></div><div><span>Profit</span><b class="${c.profit<0?'neg':'pos'}">${money(c.profit)}</b></div><div><span>${j.invoiceNo?'Due':'Paid'}</span><b class="${j.invoiceNo&&c.due>0.0005?'neg':''}">${money(j.invoiceNo?c.due:c.paid)}</b></div></div>
   ${w.length?`<div class="warn"><b>Clashes</b>${w.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:''}
   ${card('Quote','addrow" data-kind="items','+ Add',rowsC('items',j.items||[],r=>r.d||'Item')+`<div class="sumr"><span class="muted">VAT ${esc(num(j.vat))}%${num(j.disc)?' · discount '+money(j.disc):''}</span><button class="lnk" data-a="vatdisc">Change</button></div>`,`<div class="chips row1" style="margin:4px 0 6px">${QS.map(s=>`<button class="chip ${j.quoteStatus===s?'on':''}" data-a="qs" data-v="${s}">${s}</button>`).join('')}</div>`)}
-  ${card('Crew','pick" data-kind="crew','Choose',rowsC('crew',j.crew||[],r=>(r.n||'Crew')+expoTag(id,r.cid)))}
+  ${card('Crew','pick" data-kind="crew','Choose',rowsC('crew',j.crew||[],r=>(r.n||'Crew')+(r.call?' · '+r.call:'')))}
+  ${xcallCard(id,j)}
   ${card('Kit','pick" data-kind="gear','Choose',rowsC('gear',j.gear||[],r=>r.name||'Item'))}
   ${card(`Expenses${(j.exp||[]).length?' · '+money(c.exp):''}`,'addrow" data-kind="exp','+ Add',rowsC('exp',j.exp||[],r=>r.cat||r.d||'Expense'))}
   ${card('Payments','addrow" data-kind="pays','+ Record',rowsC('pays',j.pays||[],r=>'Received'))}
@@ -792,7 +785,7 @@ function teamScr(){
   ${adm&&m.role!=='owner'&&m.id!==ME.user.id&&(m.role!=='admin'||ME.role==='owner')?`<button class="btn ghost sm" data-a="mremove" data-id="${m.id}"><b>Remove</b></button>`:''}</div>`).join('')}</div>
   ${adm?`<button class="btn red wide" style="margin-top:14px" data-a="invite">${ic('plus',20)} Invite a team member</button><p class="muted sm">They get a link to create their login and join this studio. Each link works once, for 7 days. Admins can also invite and remove people.</p>`:'<p class="muted sm">Only the owner or an admin can invite people.</p>'}</div>`;
 }
-function inviteSheet(){formSheet({title:'Invite a team member',top:'<p class="muted sm" style="margin-top:0">For partners and office staff who work <b>inside your studio</b>. <b>Full access</b>: all jobs, clients and money. <b>Admin</b>: full access and can manage the team.<br><br>Freelance photographers and videographers get their own studio instead: use <b>Invite a freelancer</b> on the Crew page.</p>',fields:[{k:'role',l:'They join as',t:'chips',opts:ME&&ME.role==='owner'?['Full access','Admin']:['Full access'],v:'Full access'}],saveLabel:'Create invite link',save:v=>{makeInvite(v.role==='Admin'?'admin':'member');return false}})}
+function inviteSheet(){formSheet({title:'Invite a team member',top:'<p class="muted sm" style="margin-top:0">For partners and office staff who work <b>inside your studio</b>. <b>Full access</b>: all jobs, clients and money. <b>Admin</b>: full access and can manage the team.<br><br>Freelancers don’t need a login here: add them as crew (Type <b>Freelancer</b>) and send them an <b>Exposing call</b> from the job.</p>',fields:[{k:'role',l:'They join as',t:'chips',opts:ME&&ME.role==='owner'?['Full access','Admin']:['Full access'],v:'Full access'}],saveLabel:'Create invite link',save:v=>{makeInvite(v.role==='Admin'?'admin':'member');return false}})}
 async function makeInvite(role){
   const b=$('#sheet [data-a=ssave]');if(b){b.disabled=true;b.textContent='Creating…'}
   try{const r=await call('invite',{role}),link=location.origin+location.pathname+'?join='+r.code,msg=`You're invited to join ${ME.studio.name} on Production Desk: ${link}`;
@@ -910,37 +903,34 @@ function acctScr(){
 }
 const FEEDOK=true;
 
-/* ---------- Exposing: share jobs with partner studios ---------- */
-let EXPO=null,expoBusy=0;
-setInterval(()=>{if(document.visibilityState==='visible'&&ME&&auth)expoLoad()},60000);
-function expoLoad(){if(!ME||ME.role==='crew'||expoBusy)return;expoBusy=1;call('exposing',{}).then(r=>{EXPO=r;expoBusy=0;if(['#exposing','#home','#more',''].includes(location.hash)||/^#job-/.test(location.hash))render(true)}).catch(()=>{expoBusy=0})}
-const EXST={pending:['Waiting','a blink'],accepted:['Accepted','g'],declined:['Declined','r'],withdrawn:['Removed','off'],cancelled:['Cancelled','off']};
-function expoTag(jobId,cid){const c=S.crew[cid];if(!c||!c.linkSid||!EXPO)return'';const o=(EXPO.outgoing||[]).find(x=>x.job===jobId&&x.to_sid===c.linkSid);return o?' · '+(EXST[o.status]||[o.status])[0]:' · Studio'}
-function sharedBanner(j){const h=j.shared||{};return`<div class="card" style="margin-top:10px;border-left:4px solid var(--acc)"><b class="sm">${h.cancelled?'Cancelled by ':'Shared by '}${esc(h.from||'a partner studio')}</b>${h.role?`<div class="sm">Your role: <b>${esc(h.role)}</b></div>`:''}${h.notes?`<div class="muted sm" style="margin-top:4px;white-space:pre-wrap">${esc(h.notes)}</div>`:''}${(h.crew||[]).length?`<div class="muted sm" style="margin-top:4px">Their crew: ${esc(h.crew.map(c=>c.n+(c.role?' ('+c.role+')':'')).join(', '))}</div>`:''}<div class="muted sm" style="margin-top:6px">Date, time and place update from ${esc(h.from||'their studio')}. Add your own crew and kit here.</div></div>`}
-function expoJob(v){return`<b style="display:block">${esc(v.title||'Job')}</b><small style="display:block">${esc([v.date?ddS(v.date)+(v.endDate&&v.endDate>v.date?' → '+ddS(v.endDate):''):'',v.time?tmr(v):'',v.location].filter(Boolean).join(' · '))}</small>`}
-function expoScr(){
-  if(!EXPO){setTimeout(expoLoad);return bar(back('more'),'Exposing','')+`<div class="pad"><div class="card muted sm">Loading…</div></div>`}
-  const E=EXPO,inc=E.incoming||[],pend=inc.filter(x=>x.status==='pending'),acc=inc.filter(x=>x.status==='accepted'),hist=inc.filter(x=>!['pending','accepted'].includes(x.status)).slice(0,10);
-  const outBy={};(E.outgoing||[]).forEach(o=>{(outBy[o.job]=outBy[o.job]||[]).push(o)});
-  const wa='https://wa.me/?text='+encodeURIComponent(`Add ${ME&&ME.studio?ME.studio.name:'my studio'} as crew in Production Desk: More → Crew → New → Type “Studio” → code ${E.code}`);
-  const pill=st=>{const [l,c]=EXST[st]||[st,'off'];return`<span class="pill" style="display:inline-flex;align-items:center;gap:6px">${led(c)}${esc(l)}</span>`};
-  return bar(back('more'),'Exposing','')+`<div class="pad">
-  <div class="card"><div class="muted sm">Your studio code</div><div style="font:600 30px/1.2 'Share Tech Mono',monospace;letter-spacing:.08em;color:var(--acc);margin:4px 0 10px">${esc(E.code)}</div>
-  <p class="muted sm" style="margin:0 0 10px">Give this code to studios that want to send you work. They add your studio as crew with it; when they put you on a job, it appears here.</p>
-  <button class="btn red wide" style="margin-bottom:8px" data-a="frinv">${ic('plus',20)} Invite a freelancer</button><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" data-a="gccopy" data-v="${esc(E.code)}">Copy code</button><a class="btn" href="${wa}" target="_blank" rel="noopener" style="text-decoration:none">Share on WhatsApp</a></div></div>
-  <div class="sh"><h2>Offered to you${pend.length?' · '+pend.length:''}</h2></div>
-  ${pend.length?pend.map(x=>{const v=x.v||{};return`<div class="card" style="margin-bottom:10px"><div class="ledl"><b>${led('a blink')} From ${esc(x.from)}</b></div><div class="lt" style="display:block;margin-top:6px">${expoJob(v)}</div>
-    ${v.role?`<div class="sm" style="margin-top:6px">They need you as: <b>${esc(v.role)}</b></div>`:''}${v.notes?`<div class="muted sm" style="margin-top:6px;white-space:pre-wrap">${esc(v.notes)}</div>`:''}
-    ${(v.crew||[]).length?`<div class="muted sm" style="margin-top:6px">Crew: ${esc(v.crew.map(c=>c.n+(c.role?' ('+c.role+')':'')).join(', '))}</div>`:''}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px"><button class="btn" data-a="expono" data-id="${x.id}">Decline</button><button class="btn red" data-a="exposyes" data-id="${x.id}">Accept</button></div></div>`}).join(''):`<div class="card muted sm">Nothing waiting. Jobs that partner studios share with you appear here.</div>`}
-  ${acc.length?`<div class="sh"><h2>Accepted</h2></div><div class="card list">${acc.map(x=>`<a class="li" href="#job-${esc(x.job)}" style="color:inherit;text-decoration:none"><span class="av">${esc(initials(x.from))}</span><span class="lt">${expoJob(x.v||{})}</span>${pill('accepted')}</a>`).join('')}</div>`:''}
-  <div class="sh"><h2>Shared by you</h2></div>
-  ${Object.keys(outBy).length?`<div class="card list">${Object.entries(outBy).map(([jid,L])=>{const j=S.jobs[jid]||{title:L[0].title,date:L[0].date};return`<a class="li" href="#job-${esc(jid)}" style="color:inherit;text-decoration:none;align-items:flex-start"><span class="lt"><b>${esc(j.title||'Job')}</b><small>${esc([j.date?ddS(j.date):'',j.time?tmr(j):''].filter(Boolean).join(' · '))}</small><span style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${L.map(o=>`<span class="sm" style="display:inline-flex;align-items:center;gap:6px">${esc(o.to)} ${pill(o.status)}</span>`).join('')}</span></span></a>`}).join('')}</div>`:`<div class="card muted sm">To share a job: add a studio as crew (Crew → New → Type <b>Studio</b> + their code), then put them on the job like any crew member. No prices are ever shared.</div>`}
-  <div class="sh"><h2>Partner studios</h2></div>
-  ${(E.partners||[]).length?`<div class="card list">${E.partners.map(p=>`<div class="li" style="cursor:default"><span class="av">${esc(initials(p.name))}</span><span class="lt"><b>${esc(p.name)}</b><small>You can share jobs with them</small></span><button class="lnk" data-a="exporm" data-id="${p.sid}">Remove</button></div>`).join('')}</div>`:`<div class="card muted sm">No partners yet. Add a studio in Crew with their code.</div>`}
-  ${hist.length?`<div class="sh"><h2>Earlier</h2></div><div class="card list">${hist.map(x=>`<div class="li" style="cursor:default"><span class="lt">${expoJob(x.v||{})}</span>${pill(x.status)}</div>`).join('')}</div>`:''}
-  </div>`;
+/* ---------- Exposing calls: send a job to freelancers ---------- */
+const XST={Called:'a blink',Confirmed:'g',Declined:'r'};
+function xcallCard(id,j){
+  const L=(j.crew||[]).map((r,i)=>({r,i,p:S.crew[r.cid]||{}})).filter(x=>x.p.type==='Freelancer');
+  if(!L.length)return'';
+  return`<div class="card" style="margin-top:12px"><div class="ch"><h2>Exposing calls</h2></div><p class="muted sm" style="margin:0 0 6px">Send freelancers the date, time, place and role. No prices.</p>${L.map(({r,i,p})=>`<div class="li" style="cursor:default"><span class="av">${esc(initials(r.n))}</span><span class="lt"><b>${esc(r.n||'Freelancer')}</b><small>${esc([r.role,p.phone?'WhatsApp '+p.phone:'No WhatsApp number',p.email?'In app too':''].filter(Boolean).join(' · '))}</small></span>${r.call?`<span class="pill" style="display:inline-flex;gap:6px;align-items:center;margin-right:8px">${led(XST[r.call]||'off')}${esc(r.call)}</span>`:''}<button class="btn sm${r.call?'':' red'}" data-a="xcall" data-i="${i}">${r.call?'Again':'Call'}</button></div>`).join('')}</div>`;
 }
+function xcallText(j,r){const st=ME&&ME.studio?ME.studio.name:(cfg().company||'');const d=j.date?new Date(j.date+'T12:00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'}):'Date to be confirmed';
+  return`*Exposing call – ${st}*\n${j.title||'Shoot'}\n📅 ${d}${j.endDate&&j.endDate>j.date?' → '+new Date(j.endDate+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'long'}):''}${j.time?'\n🕒 '+tmr(j):''}${j.location?'\n📍 '+j.location:''}${r.role?'\nRole: '+r.role:''}\n\nPlease reply to confirm.`}
+function xcallSheet(id,i){const j=S.jobs[id],r=(j.crew||[])[i];if(!r)return;const p=S.crew[r.cid]||{},txt=xcallText(j,r),ph=String(p.phone||'').replace(/\D/g,'');
+  openSheet('Exposing call · '+(r.n||''),`<p class="muted sm" style="margin-top:0">This is sent to ${esc(r.n||'them')}${p.email?' on WhatsApp and in their app':' on WhatsApp'}:</p><pre style="white-space:pre-wrap;font:inherit;margin:0;padding:12px;border-radius:10px;background:var(--tint)">${esc(txt)}</pre>
+  <div class="fl" style="margin-top:14px"><span>Their answer</span><div class="chips">${['Called','Confirmed','Declined'].map(x=>`<button class="chip ${r.call===x?'on':''}" data-a="xmark" data-v="${x}" data-i="${i}">${x}</button>`).join('')}</div></div>
+  ${ph?'':`<p class="sm neg" style="margin:8px 0 0">No WhatsApp number on ${esc(r.n||'their')} crew card – WhatsApp will ask you to pick the chat.</p>`}`,
+  `<button class="btn" data-a="gccopy" data-v="${esc(txt)}">Copy</button><a class="btn red grow" data-a="xsend" data-i="${i}" href="https://wa.me/${ph}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" style="text-decoration:none">Send on WhatsApp</a>`)}
+/* calls sent to me */
+let XCALLS=null,xcBusy=0;
+function xcLoad(){if(!auth||xcBusy)return;xcBusy=1;call('my_calls',{}).then(r=>{XCALLS=r.calls||[];xcBusy=0;if(['#calls','#home','#more',''].includes(location.hash))render(true)}).catch(()=>{xcBusy=0})}
+setInterval(()=>{if(document.visibilityState==='visible'&&auth)xcLoad()},60000);
+const xcAdded=c=>Object.values(S.jobs).some(j=>j&&j.callId===c.id);
+function xcItem(c,full){const v=c.v||{},cx=c.status==='cancelled';return`<div class="li" style="cursor:default;align-items:flex-start${cx?';opacity:.55':''}"><span class="av">${esc(initials(v.from||'?'))}</span><span class="lt"><b>${esc(v.title||'Shoot')}${cx?' – cancelled':''}</b><small>${esc([v.date?ddS(v.date)+(v.endDate&&v.endDate>v.date?' → '+ddS(v.endDate):''):'',v.time?tmr(v):''].filter(Boolean).join(' · '))}</small>${full&&v.location?`<small>📍 ${esc(v.location)}</small>`:''}<small>From ${esc(v.from||'')}${v.role?' · Role: '+esc(v.role):''}</small></span>${cx?'':xcAdded(c)?`<span class="pill" style="display:inline-flex;gap:6px;align-items:center">${led('g')}In my jobs</span>`:`<button class="btn sm red" data-a="xcadd" data-id="${c.id}">Add to my jobs</button>`}</div>`}
+function callsScr(){
+  if(!XCALLS){setTimeout(xcLoad);return bar(back('more'),'Exposing calls','')+`<div class="pad"><div class="card muted sm">Loading…</div></div>`}
+  const t=today(),up=XCALLS.filter(c=>c.status==='active'&&((c.v||{}).endDate||(c.v||{}).date||'9')>=t),rest=XCALLS.filter(c=>!up.includes(c)).slice(0,20);
+  return bar(back('more'),'Exposing calls','')+`<div class="pad"><p class="muted sm" style="margin-top:0">Shoots other studios have called you for. Reply to them directly; tap <b>Add to my jobs</b> to put a shoot in your own calendar.</p>
+  ${up.length?`<div class="card list">${up.map(c=>xcItem(c,true)).join('')}</div>`:`<div class="card muted sm">No calls right now. When a studio sends you an exposing call to your login email, it appears here.</div>`}
+  ${rest.length?`<div class="sh"><h2>Earlier</h2></div><div class="card list">${rest.map(c=>xcItem(c,false)).join('')}</div>`:''}</div>`;
+}
+function xcToJob(c){const v=c.v||{};const id=uid();put('jobs',id,{title:v.title||'Shoot',type:v.type||'',client:'Exposing call – '+(v.from||''),date:v.date||'',endDate:v.endDate||'',time:v.time||'',endTime:v.endTime||'',location:v.location||'',status:'Confirmed',notes:`Exposing call from ${v.from||''}${v.role?'\nRole: '+v.role:''}`,callId:c.id,items:[],vat:0,pays:[],crew:[],gear:[],exp:[],created:Date.now()});return id}
 /* ---------- Google Calendar ---------- */
 const calTz=()=>{let z=cfg().tz;if(!z)try{z=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}return z||'Asia/Bahrain'};
 const ymd=d=>String(d).replace(/-/g,'');
@@ -1042,7 +1032,7 @@ async function icsDownload(btn){
 function moreScr(){
   const c=cfg(),n=o=>Object.keys(o).length;
   const row=(h,i,t,s)=>`<a class="li" href="#${h}" style="color:inherit;text-decoration:none"><span class="av">${ic(i,20)}</span><span class="lt"><b>${t}</b><small>${s}</small></span></a>`;
-  return bar('','More','')+`<div class="pad"><div class="card list">${row('crew','users','Crew',`${n(S.crew)} ${n(S.crew)===1?'person':'people'} · day rates & assignments`)}${row('expenses','money','Expenses','Monthly spend across all jobs, by category')}${row('gear','cam','Kit',`${n(S.gear)} item${n(S.gear)===1?'':'s'} · availability & costs`)}${row('settings','gear','Company profile','Logo, VAT, bank, quote & invoice format')}${row('exposing','users','Exposing',(()=>{const n=(EXPO&&EXPO.incoming||[]).filter(x=>x.status==='pending').length;return n?n+' job'+(n===1?'':'s')+' offered to you':'Share jobs with partner studios'})())}${row('gcal','sync','Google Calendar','Sync your bookings to Google Calendar')}${ME&&ME.server_admin?row('updates','sync','App updates','Installs new versions from GitHub by itself'):''}<button class="li" data-a="skin"><span class="av">${ic('cam',20)}</span><span class="lt"><b>Appearance</b><small>${esc((SKINS.find(x=>x[0]===skin)||SKINS[0])[1])} theme</small></span></button></div>
+  return bar('','More','')+`<div class="pad"><div class="card list">${row('crew','users','Crew',`${n(S.crew)} ${n(S.crew)===1?'person':'people'} · day rates & assignments`)}${row('expenses','money','Expenses','Monthly spend across all jobs, by category')}${row('gear','cam','Kit',`${n(S.gear)} item${n(S.gear)===1?'':'s'} · availability & costs`)}${row('settings','gear','Company profile','Logo, VAT, bank, quote & invoice format')}${row('calls','users','Exposing calls',(()=>{const n=(XCALLS||[]).filter(c=>c.status==='active'&&!xcAdded(c)).length;return n?n+' shoot'+(n===1?'':'s')+' called for you':'Shoots other studios called you for'})())}${row('gcal','sync','Google Calendar','Sync your bookings to Google Calendar')}${ME&&ME.server_admin?row('updates','sync','App updates','Installs new versions from GitHub by itself'):''}<button class="li" data-a="skin"><span class="av">${ic('cam',20)}</span><span class="lt"><b>Appearance</b><small>${esc((SKINS.find(x=>x[0]===skin)||SKINS[0])[1])} theme</small></span></button></div>
   <div class="sh"><h2>Team & account</h2></div><div class="card list">${row('team','users','Team',ME?`${ME.members.length} ${ME.members.length===1?'person':'people'} · invite your crew or partner`:'Invite your crew or partner')}${row('notifs','bell','Notifications','Shoot reminders, new jobs, payments')}${row('account','user','Account',ME?esc(ME.user.name+' · '+ME.user.email):'Your login')}</div>
   <div class="sh"><h2>Your data</h2></div><div class="card list"><button class="li" data-a="backup"><span class="av">${ic('doc',20)}</span><span class="lt"><b>Download backup</b><small>All jobs, clients, crew, kit and settings as a file</small></span></button><label class="li" for="restoreIn" tabindex="0" style="cursor:pointer"><span class="av">${ic('back',20).replace('<svg','<svg style="transform:rotate(90deg)"')}</span><span class="lt"><b>Restore backup</b><small>Bring in a backup file, e.g. from the Claude version</small></span></label></div>
   <p class="muted sm" style="margin-top:16px">${esc(ME&&ME.studio?ME.studio.name:c.company)} · signed in as ${esc(ME?ME.user.email:'')}</p></div>`;
@@ -1057,10 +1047,10 @@ function render(force){
   const a=document.activeElement;
   if(!force&&a&&a.closest&&a.closest('#app input,#app textarea'))return;
   const r=route(),y=scrollY;
-  document.querySelectorAll('#tabs a').forEach(x=>x.classList.toggle('on',x.dataset.t===({job:'jobs',client:'clients',crew:'more',gear:'more',settings:'more',expenses:'accounts',gcal:'more',updates:'more',exposing:'more',team:'more',account:'more',notifs:'more'}[r.t]||r.t)));
+  document.querySelectorAll('#tabs a').forEach(x=>x.classList.toggle('on',x.dataset.t===({job:'jobs',client:'clients',crew:'more',gear:'more',settings:'more',expenses:'accounts',gcal:'more',updates:'more',calls:'more',team:'more',account:'more',notifs:'more'}[r.t]||r.t)));
   if(isCrew()!==(document.body.dataset.role==='crew')){document.body.dataset.role=isCrew()?'crew':'admin';tabs()}
   if(isCrew()){$('#app').innerHTML=r.t==='job'?crewJobScr(r.id):r.t==='cal'?calScr():r.t==='more'?crewMore():r.t==='notifs'?notifScr():r.t==='gcal'?gcalScr():r.t==='account'?accountScr():crewHome();scrollTo(0,y);return}
-  $('#app').innerHTML=r.t==='job'?jobScr(r.id):r.t==='client'?clientScr(r.id):({home,jobs,crew:crewScr,gear:gearScr,settings:settingsScr,cal:calScr,clients:clientsScr,more:moreScr,expenses:expScr,accounts:acctScr,gcal:gcalScr,updates:updScr,exposing:expoScr,team:teamScr,account:accountScr,notifs:notifScr}[r.t])();
+  $('#app').innerHTML=r.t==='job'?jobScr(r.id):r.t==='client'?clientScr(r.id):({home,jobs,crew:crewScr,gear:gearScr,settings:settingsScr,cal:calScr,clients:clientsScr,more:moreScr,expenses:expScr,accounts:acctScr,gcal:gcalScr,updates:updScr,calls:callsScr,team:teamScr,account:accountScr,notifs:notifScr}[r.t])();
   fitKp();scrollTo(0,y);
 }
 function fitKp(){document.querySelectorAll('.kp.kpn .card b').forEach(b=>{b.style.fontSize='';let f=parseFloat(getComputedStyle(b).fontSize),n=0;while(b.scrollWidth>b.clientWidth+1&&f>14&&n++<30){f-=1;b.style.setProperty('font-size',f+'px','important')}})}
@@ -1086,18 +1076,11 @@ function formSheet(o){
   SH=o;openSheet(o.title,(o.top||'')+o.fields.map(fieldH).join(''),`${o.del?'<button class="btn ghost" data-a="sdel">Delete</button>':''}<button class="btn red grow" data-a="ssave">${esc(o.saveLabel||'Save')}</button>`);
 }
 const vals=()=>{const v={};document.querySelectorAll('#sb [data-sf]').forEach(i=>v[i.dataset.sf]=i.value);return v};
-const KIND_F=p=>[{k:'kind',l:'Type',t:'chips',opts:['Staff','Studio'],v:p.linkSid?'Studio':'Staff'},{k:'code',l:'Studio code (only for a studio – ask them, it’s on their Exposing page)',v:p.linkCode||'',ph:'e.g. K7MQ-2XPA'}];
-function crewSave(v,p,done){const studio=v.kind==='Studio';delete v.kind;const code=(v.code||'').trim().toUpperCase();delete v.code;
-  if(!studio){v.linkSid=null;v.linkName='';v.linkCode='';done(v);return true}
-  if(!code)return toast('Add the studio’s code'),false;
-  if(p.linkSid&&p.linkCode===code){done(v);return true}
-  call('partner_add',{code}).then(r=>{v.linkSid=r.sid;v.linkName=r.name;v.linkCode=code;if(!(v.name||'').trim())v.name=r.name;closeSheet();done(v);EXPO=null;toast('Linked to '+r.name+'. Assign them to a job to expose it.')}).catch(e=>toast(e.message));
-  return false}
-function crewSheet(id){const p=S.crew[id]||{};formSheet({title:id?'Edit crew':'New crew',fields:[...KIND_F(p),{k:'name',l:'Name',v:p.name},{k:'role',l:'Role',v:p.role,quick:['Camera operator','Photographer','Editor','Assistant','Drone pilot','Sound'].map(x=>[x,x])},{k:'phone',l:'Phone',t:'tel',v:p.phone},{k:'rate',l:'Day rate',t:'number',v:p.rate}],save:v=>{if(v.kind!=='Studio'&&!v.name.trim())return toast('Add a name'),false;if('uid' in v){const m=ME.members.find(x=>x.name===v.uid);v.uid=m?m.id:null}return crewSave(v,p,v2=>put('crew',id||uid(),Object.assign({},p,v2)))},del:id&&(()=>del('crew',id))})}
+function crewSheet(id){const p=S.crew[id]||{};formSheet({title:id?'Edit crew':'New crew',fields:[{k:'type',l:'Type',t:'chips',opts:['Staff','Freelancer'],v:p.type||'Staff'},{k:'name',l:'Name',v:p.name},{k:'role',l:'Role',v:p.role,quick:['Camera operator','Photographer','Editor','Assistant','Drone pilot','Sound'].map(x=>[x,x])},{k:'phone',l:'Phone / WhatsApp',t:'tel',v:p.phone},{k:'rate',l:'Day rate (what you pay them)',t:'number',v:p.rate},{k:'email',l:'Their Production Desk email (freelancers, optional – calls also show in their app)',t:'email',v:p.email||'',ph:'name@gmail.com'}],save:v=>{if(!v.name.trim())return toast('Add a name'),false;if('uid' in v){const m=ME.members.find(x=>x.name===v.uid);v.uid=m?m.id:null}put('crew',id||uid(),Object.assign({},p,v))},del:id&&(()=>del('crew',id))})}
 function quickGear(){const c0=pickCat!=='All'?pickCat:'Camera';formSheet({title:'New kit item',saveLabel:'Add to kit',fields:[{k:'name',l:'Item',v:'',ph:'e.g. Sony FX3'},{k:'cat',l:'Category',t:'chips',opts:CATS,v:c0},{k:'own',l:'Ownership',t:'chips',opts:['Owned','Rented in'],v:'Owned'},{k:'rate',l:'Cost per day of use',t:'number',v:'',ph:'Rental fee, or wear for owned kit'}],
   save:v=>{if(!v.name.trim())return toast('Add a name'),false;v.name=v.name.trim();v.status='Available';const gid=uid();put('gear',gid,v);if(W){W.j.gear=W.j.gear||[];W.j.gear.push({gid,name:v.name,days:jDays(W.j),rate:v.rate??'',auto:true});pickCat=v.cat||'All';renderWiz()}toast(v.name+' added to kit'+(W?' and this job':''))}})}
-function quickCrew(){formSheet({title:'New crew member',saveLabel:'Add to crew',fields:[...KIND_F({}),{k:'name',l:'Name',v:''},{k:'role',l:'Role',v:'',quick:['Camera operator','Photographer','Editor','Assistant','Drone pilot','Sound'].map(x=>[x,x])},{k:'phone',l:'Phone (optional)',t:'tel',v:''},{k:'rate',l:'Day rate',t:'number',v:''}],
-  save:v=>{if(v.kind!=='Studio'&&!v.name.trim())return toast('Add a name'),false;return crewSave(v,{},v2=>{v2.name=(v2.name||'').trim();const cid=uid();put('crew',cid,v2);if(W){W.j.crew.push({cid,n:v2.name,role:v2.role||'',days:jDays(W.j),rate:v2.rate??'',auto:true});renderWiz()}toast(v2.name+' added to the crew'+(W?' and this job':''))})}})}
+function quickCrew(){const p={};formSheet({title:'New crew member',saveLabel:'Add to crew',fields:[{k:'type',l:'Type',t:'chips',opts:['Staff','Freelancer'],v:p.type||'Staff'},{k:'name',l:'Name',v:''},{k:'role',l:'Role',v:'',quick:['Camera operator','Photographer','Editor','Assistant','Drone pilot','Sound'].map(x=>[x,x])},{k:'phone',l:'Phone / WhatsApp',t:'tel',v:''},{k:'rate',l:'Day rate (what you pay them)',t:'number',v:''},{k:'email',l:'Their Production Desk email (freelancers, optional – calls also show in their app)',t:'email',v:p.email||'',ph:'name@gmail.com'}],
+  save:v=>{if(!v.name.trim())return toast('Add a name'),false;v.name=v.name.trim();const cid=uid();put('crew',cid,v);if(W){W.j.crew.push({cid,n:v.name,role:v.role||'',days:jDays(W.j),rate:v.rate??'',auto:true});renderWiz()}toast(v.name+' added to the crew'+(W?' and this job':''))}})}
 function gearSheet(id,cat){const g=S.gear[id]||(cat?{cat}:{});formSheet({title:id?'Edit item':'New item',fields:[{k:'name',l:'Item',v:g.name,ph:'e.g. Sony FX3'},{k:'cat',l:'Category',t:'chips',opts:CATS,v:g.cat||'Camera'},{k:'own',l:'Ownership',t:'chips',opts:['Owned','Rented in'],v:g.own||'Owned'},{k:'rate',l:'Cost per day of use',t:'number',v:g.rate,ph:'Rental fee, or wear for owned kit'},{k:'status',l:'Status',t:'chips',opts:['Available','In repair','Retired'],v:g.status||'Available'},{k:'serial',l:'Serial / notes',v:g.serial}],save:v=>{if(!v.name.trim())return toast('Add a name'),false;put('gear',id||uid(),Object.assign({},g,v))},del:id&&(()=>del('gear',id))})}
 function pastSvc(type){const m={};for(const j of Object.values(S.jobs).sort((a,b)=>(a.created||0)-(b.created||0)))for(const r of j.items||[])if(r.d)m[r.d]={p:r.p,t:j.type};const own=(SVC[type]||SVC.Other).slice();for(const[d,o]of Object.entries(m))if(o.t===type&&!own.includes(d))own.push(d);return{list:own.slice(0,10),price:d=>m[d]?m[d].p:''}}
 function rowSheet(id,kind,i){
@@ -1321,11 +1304,12 @@ case'newgear':quickGear();break;
   case'caltoday':calM=today().slice(0,7);calSel=today();render(true);break;
   case'bookday':startWiz();W.j.date=b.dataset.v;renderWiz();break;
   case'icsdl':icsDownload(b);break;
-  case'frinv':{const go=code=>{const link=location.origin+location.pathname+'?ref='+encodeURIComponent(code),st=ME&&ME.studio?ME.studio.name:'my studio',msg=`Join ${st} on Production Desk: ${link}\nYou get your own free studio for your own jobs, and I can send you shoots.`;
-    formSheet({title:'Invite a freelancer',top:`<p style="margin-top:0">Send this link to the freelancer. When they sign up, you’re connected both ways and they appear in your Crew as a Studio.</p><input readonly value="${esc(link)}" onclick="this.select()" aria-label="Invite link"><p class="muted sm">If they already use Production Desk, the link connects your studios.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><button class="btn" data-a="gccopy" data-v="${esc(link)}">Copy link</button><a class="btn red" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" style="text-decoration:none">WhatsApp</a></div>`,fields:[],saveLabel:'Done',save:()=>{}})};
-    if(EXPO&&EXPO.code)go(EXPO.code);else call('exposing',{}).then(r=>{EXPO=r;go(r.code)}).catch(e=>toast(e.message));break}
-  case'exposyes':case'expono':{const yes=b.dataset.a==='exposyes';b.disabled=true;call('share_respond',{id:+b.dataset.id,accept:yes}).then(r=>{EXPO=r;toast(yes?'Accepted – added to your jobs and calendar':'Declined');pull();render(true)}).catch(e=>{toast(e.message);b.disabled=false});break}
-  case'exporm':{if(!confirm('Remove this partner? You won’t be able to share new jobs with them until you add their code again.'))break;call('partner_remove',{sid:+b.dataset.id}).then(()=>{EXPO=null;expoLoad()}).catch(e=>toast(e.message));break}
+  case'xcall':xcallSheet(jid,+b.dataset.i);break;
+  case'xmark':{const i=+b.dataset.i,v=b.dataset.v;saveJob(jid,x=>{if(x.crew&&x.crew[i])x.crew[i].call=x.crew[i].call===v?'':v});closeSheet();toast(v==='Confirmed'?'Marked confirmed':v==='Declined'?'Marked declined':'Marked as called');break}
+  case'xsend':{const i=+b.dataset.i,r=(J.crew||[])[i];if(!r)break;if(!r.call)saveJob(jid,x=>{if(x.crew&&x.crew[i])x.crew[i].call='Called'});const p=S.crew[r.cid]||{};
+    if(p.email){const go=()=>call('expo_call',{job:jid,cid:r.cid}).then(x=>toast(x.in_app?'Also sent in '+(x.name||'their')+'’s app':'No Production Desk login with that email – WhatsApp only')).catch(e=>toast(e.message));flush().then(()=>setTimeout(go,300))}
+    setTimeout(()=>{closeSheet();render(true)},400);break}
+  case'xcadd':{const c=(XCALLS||[]).find(x=>x.id===+b.dataset.id);if(!c)break;const id=xcToJob(c);toast('Added to your jobs');location.hash='job-'+id;break}
   case'gccopy':{const v=b.dataset.v;navigator.clipboard.writeText(v).then(()=>toast('Copied')).catch(()=>toast('Select the text and copy it'));break}
   case'gckeys':{const id=(($('#gcId')||{}).value||'').trim(),sec=(($('#gcSec')||{}).value||'').trim();if(!id||!sec){toast('Paste both keys');break}gcAct='keys';render(true);call('gcal_keys',{client_id:id,client_secret:sec}).then(()=>{toast('Automatic sync is switched on. Now tap Connect.');gcS=null;loadGc()}).catch(e=>toast(e.message)).finally(()=>{gcAct='';render(true)});break}
   case'gcconnect':{gcAct='connect';render(true);call('gcal_start',{app:location.href.split('#')[0].split('?')[0]}).then(r=>{location.href=r.url}).catch(e=>{gcAct='';render(true);toast((e&&e.message)||'Could not open Google')});break}
