@@ -9,6 +9,7 @@ require __DIR__ . '/db.php';
 require __DIR__ . '/push.php';
 require __DIR__ . '/gcal_lib.php';
 require __DIR__ . '/update_lib.php';
+require __DIR__ . '/share_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -128,6 +129,15 @@ register_shutdown_function(function () {
   elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
   foreach ($PUSH_QUEUE as $fn) { try { $fn(); } catch (Throwable $e) { error_log('[production-desk push] ' . $e->getMessage()); } }
 });
+/** Exposing: update shares with partner studios after jobs change, then notify (after the response). */
+function sync_shares(int $sid, array $ids): void {
+  global $PUSH_QUEUE, $SH_TOUCHED;
+  $notes = [];
+  foreach (array_unique($ids) as $id) { try { $notes = array_merge($notes, sh_sync_job($sid, (string)$id, doc_get($sid, 'jobs', (string)$id))); } catch (Throwable $e) { error_log('[production-desk share] ' . $e->getMessage()); } }
+  if ($notes) $PUSH_QUEUE[] = function () use ($notes) { sh_send($notes); };
+  foreach ((array)$SH_TOUCHED as [$to, $mid]) queue_gcal((int)$to, [(string)$mid]);
+  $SH_TOUCHED = [];
+}
 function queue_gcal(int $sid, array $ids): void {
   global $PUSH_QUEUE;
   if (!$ids || !gc_cfg()) return;
@@ -291,6 +301,34 @@ try {
       out(['result' => upd_run(false)]);
     }
 
+    case 'exposing': { $A = auth(); no_crew($A); out(sh_overview($A['sid'])); }
+
+    case 'partner_add': {
+      $A = auth(); no_crew($A); ensure_shares();
+      if (too_many('partner|' . $A['sid'], 20, 3600000)) fail('Too many tries. Wait a while and try again.', 429);
+      note_attempt('partner|' . $A['sid']);
+      $p = sh_sid_by_code((string)($in['code'] ?? ''));
+      if (!$p) fail('No studio has that code. Check it and try again.');
+      if ($p === $A['sid']) fail('That is your own studio code');
+      db()->prepare('INSERT IGNORE INTO pd_partners (studio_id, partner_id, created_at) VALUES (?,?,?)')->execute([$A['sid'], $p, now_ms()]);
+      out(['sid' => $p, 'name' => sh_studio_name($p)]);
+    }
+
+    case 'partner_remove': {
+      $A = auth(); no_crew($A); ensure_shares();
+      db()->prepare('DELETE FROM pd_partners WHERE studio_id = ? AND partner_id = ?')->execute([$A['sid'], (int)($in['sid'] ?? 0)]);
+      out(['ok' => true]);
+    }
+
+    case 'share_respond': {
+      $A = auth(); no_crew($A);
+      global $PUSH_QUEUE, $SH_TOUCHED;
+      $notes = sh_respond($A['sid'], (int)($in['id'] ?? 0), !empty($in['accept']));
+      $PUSH_QUEUE[] = function () use ($notes) { sh_send($notes); };
+      foreach ((array)$SH_TOUCHED as [$to, $mid]) queue_gcal((int)$to, [(string)$mid]);
+      out(sh_overview($A['sid']));
+    }
+
     case 'switch': {
       $A = auth(); $sid = (int)($in['studio_id'] ?? 0);
       $q = db()->prepare('SELECT 1 FROM pd_members m JOIN pd_studios s ON s.id = m.studio_id WHERE m.studio_id = ? AND m.user_id = ? AND s.status = ?');
@@ -323,7 +361,7 @@ try {
       $A = auth(); no_crew($A); [$col, $id] = check_doc_key($in);
       $old = $col === 'jobs' ? doc_get($A['sid'], 'jobs', $id) : null;
       $t = put_doc($A, $col, $id, $in['data'] ?? null);
-      if ($col === 'jobs' && is_array($in['data'] ?? null)) { queue_job_events($A, $id, $old, $in['data']); queue_gcal($A['sid'], [$id]); }
+      if ($col === 'jobs' && is_array($in['data'] ?? null)) { queue_job_events($A, $id, $old, $in['data']); queue_gcal($A['sid'], [$id]); sync_shares($A['sid'], [$id]); }
       out(['updated_at' => $t]);
     }
 
@@ -443,14 +481,14 @@ try {
       $pdo = db(); $pdo->beginTransaction(); $n = 0;
       $jobIds = [];
       foreach ($docs as $d) { if (!is_array($d)) continue; [$col, $id] = check_doc_key($d); put_doc($A, $col, $id, $d['data'] ?? null); $n++; if ($col === 'jobs') $jobIds[] = $id; }
-      $pdo->commit(); queue_gcal($A['sid'], $jobIds); out(['saved' => $n]);
+      $pdo->commit(); queue_gcal($A['sid'], $jobIds); sync_shares($A['sid'], $jobIds); out(['saved' => $n]);
     }
 
     case 'del': {
       $A = auth(); no_crew($A); [$col, $id] = check_doc_key($in);
       db()->prepare('UPDATE pd_docs SET data = NULL, deleted = 1, updated_at = ?, updated_by = ? WHERE studio_id = ? AND col = ? AND id = ?')
           ->execute([now_ms(), $A['uid'], $A['sid'], $col, $id]);
-      if ($col === 'jobs') queue_gcal($A['sid'], [$id]);
+      if ($col === 'jobs') { queue_gcal($A['sid'], [$id]); sync_shares($A['sid'], [$id]); }
       out(['ok' => true]);
     }
 

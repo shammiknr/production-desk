@@ -96,6 +96,14 @@ What gets sent, and when (studio time zone, set in Company profile → Currency 
 - Morning summary ........ between 7:30 and 10 am, only when there is something to report
 
 
+EXPOSING (share jobs with other studios on this server)
+- Each studio has a code on More → Exposing. Give it to studios that want to send you work.
+- To send work: Crew → + → Type "Studio" → their code. Then put that studio on a job like any crew member.
+- They see it under Exposing → "Offered to you" and tap Accept or Decline. Accepted jobs go into their jobs
+  and calendar (and their Google Calendar sync), with their own crew and kit. No prices are ever shared.
+- Changing the job updates their copy; removing them or cancelling/deleting the job cancels their copy.
+- Works both ways: they can add your studio with your code.
+
 AUTOMATIC APP UPDATES (no cPanel, no zip)
 - One time, in the app: More → App updates (only the first account created on the server sees it).
   Paste a GitHub fine-grained key with "Contents: Read-only" access to the production-desk repository.
@@ -170,7 +178,7 @@ SELLING IT TO OTHER STUDIOS
 
 UPDATING THE APP LATER
 1. Upload the new index.html (and any other changed files), replacing the old ones.
-2. Edit sw.js and raise the number in  pd-v40  (pd-v41, pd-v42 …) so phones load the new version.
+2. Edit sw.js and raise the number in  pd-v41  (pd-v42, pd-v43 …) so phones load the new version.
 Never replace api/config.php – it holds your database password.
 
 
