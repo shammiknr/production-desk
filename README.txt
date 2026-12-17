@@ -103,6 +103,8 @@ EXPOSING (share jobs with other studios on this server)
   and calendar (and their Google Calendar sync), with their own crew and kit. No prices are ever shared.
 - Changing the job updates their copy; removing them or cancelling/deleting the job cancels their copy.
 - Works both ways: they can add your studio with your code.
+- Freelancers: Crew → "Invite a freelancer" sends a link. They sign up with their own free studio and you are
+  connected both ways automatically (each appears in the other's Crew as a Studio). Crew logins are no longer offered.
 
 AUTOMATIC APP UPDATES (no cPanel, no zip)
 - One time, in the app: More → App updates (only the first account created on the server sees it).
@@ -178,7 +180,7 @@ SELLING IT TO OTHER STUDIOS
 
 UPDATING THE APP LATER
 1. Upload the new index.html (and any other changed files), replacing the old ones.
-2. Edit sw.js and raise the number in  pd-v41  (pd-v42, pd-v43 …) so phones load the new version.
+2. Edit sw.js and raise the number in  pd-v42  (pd-v43, pd-v44 …) so phones load the new version.
 Never replace api/config.php – it holds your database password.
 
 

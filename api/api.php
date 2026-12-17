@@ -194,7 +194,8 @@ try {
       out(['allow_signup' => (bool)(cfg()['allow_signup'] ?? true)]);
 
     case 'signup': {
-      if (!(cfg()['allow_signup'] ?? true)) fail('New sign-ups are closed. Ask a studio owner for an invite link.', 403);
+      $refSid = !empty($in['ref']) ? sh_sid_by_code((string)$in['ref']) : 0;          // freelancer invite link
+      if (!$refSid && !(cfg()['allow_signup'] ?? true)) fail('New sign-ups are closed. Ask a studio owner for an invite link.', 403);
       if (too_many('signup|' . $ip, 5, 3600000)) fail('Too many sign-ups from this network. Try again later.', 429);
       $studio = str_in($in, 'studio', 120); $name = str_in($in, 'name', 120);
       $email = check_email(str_in($in, 'email', 190)); $pass = (string)($in['password'] ?? ''); check_password($pass);
@@ -207,6 +208,7 @@ try {
       $pdo->prepare('INSERT INTO pd_members (studio_id, user_id, role, created_at) VALUES (?,?,?,?)')->execute([$sid, $uid, 'owner', now_ms()]);
       put_doc(['sid' => $sid, 'uid' => $uid], 'settings', 'main', ['company' => $studio]);
       $pdo->commit();
+      if ($refSid) { try { sh_connect($refSid, $sid); } catch (Throwable $e) { error_log('[production-desk share] ' . $e->getMessage()); } }
       signed_in($uid, $sid);
     }
 
@@ -312,6 +314,21 @@ try {
       if ($p === $A['sid']) fail('That is your own studio code');
       db()->prepare('INSERT IGNORE INTO pd_partners (studio_id, partner_id, created_at) VALUES (?,?,?)')->execute([$A['sid'], $p, now_ms()]);
       out(['sid' => $p, 'name' => sh_studio_name($p)]);
+    }
+
+    case 'ref_info': {
+      if (too_many('refinfo|' . $ip, 60, 3600000)) fail('Too many tries', 429);
+      note_attempt('refinfo|' . $ip);
+      $p = sh_sid_by_code((string)($in['code'] ?? '')); if (!$p) fail('This invite link is not valid', 404);
+      out(['studio' => sh_studio_name($p)]);
+    }
+
+    case 'partner_connect': {
+      $A = auth(); no_crew($A);
+      $p = sh_sid_by_code((string)($in['code'] ?? '')); if (!$p) fail('This invite link is not valid', 404);
+      if ($p === $A['sid']) fail('That is your own studio');
+      sh_connect($p, $A['sid']);
+      out(['name' => sh_studio_name($p)]);
     }
 
     case 'partner_remove': {
@@ -494,7 +511,7 @@ try {
 
     case 'invite': {
       $A = auth(); need_admin($A);
-      $role = in_array($in['role'] ?? '', ['admin', 'member', 'crew'], true) ? $in['role'] : 'member';
+      $role = in_array($in['role'] ?? '', ['admin', 'member'], true) ? $in['role'] : 'member';   // freelancers join as their own studio instead of crew logins
       if ($role === 'admin' && $A['role'] !== 'owner') fail('Only the owner can invite admins', 403);
       $code = random_code();
       db()->prepare('INSERT INTO pd_invites (code_hash, studio_id, role, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)')

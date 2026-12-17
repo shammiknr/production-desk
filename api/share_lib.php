@@ -147,6 +147,21 @@ function sh_send(array $notes): void {
   }
 }
 
+/** Link two studios both ways and put each in the other's crew list as a Studio (used by freelancer invites). */
+function sh_connect(int $a, int $b): void {
+  if ($a === $b || !$a || !$b) return;
+  ensure_shares();
+  $ins = db()->prepare('INSERT IGNORE INTO pd_partners (studio_id, partner_id, created_at) VALUES (?,?,?)');
+  $ins->execute([$a, $b, now_ms()]); $ins->execute([$b, $a, now_ms()]);
+  foreach ([[$a, $b], [$b, $a]] as [$owner, $other]) {
+    $q = db()->prepare("SELECT data FROM pd_docs WHERE studio_id = ? AND col = 'crew' AND deleted = 0"); $q->execute([$owner]);
+    $have = false; foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $d) { $d = json_decode((string)$d, true); if (is_array($d) && (int)($d['linkSid'] ?? 0) === $other) { $have = true; break; } }
+    if ($have) continue;
+    $name = sh_studio_name($other);
+    put_doc(['sid' => $owner, 'uid' => 0], 'crew', 'st' . $other, ['name' => $name, 'role' => 'Freelancer', 'linkSid' => $other, 'linkName' => $name, 'linkCode' => sh_code($other)]);
+  }
+}
+
 /** Everything the Exposing page needs. */
 function sh_overview(int $sid): array {
   ensure_shares();
