@@ -170,7 +170,7 @@ SELLING IT TO OTHER STUDIOS
 
 UPDATING THE APP LATER
 1. Upload the new index.html (and any other changed files), replacing the old ones.
-2. Edit sw.js and raise the number in  pd-v39  (pd-v40, pd-v41 …) so phones load the new version.
+2. Edit sw.js and raise the number in  pd-v40  (pd-v41, pd-v42 …) so phones load the new version.
 Never replace api/config.php – it holds your database password.
 
 
