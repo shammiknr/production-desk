@@ -134,7 +134,9 @@ function sync_calls(int $sid, array $ids): void {
   global $PUSH_QUEUE; $out = [];
   foreach (array_unique($ids) as $id) { try { $out = array_merge($out, calls_sync_job($sid, (string)$id, doc_get($sid, 'jobs', (string)$id))); } catch (Throwable $e) { error_log('[production-desk calls] ' . $e->getMessage()); } }
   if ($out) $PUSH_QUEUE[] = function () use ($out) { foreach ($out as [$uid, $t, $b]) call_notify((int)$uid, $t, $b); };
+  call_touched();
 }
+function call_touched(): void { global $SH_TOUCHED; foreach ((array)$SH_TOUCHED as [$to, $mid]) queue_gcal((int)$to, [(string)$mid]); $SH_TOUCHED = []; }
 function queue_gcal(int $sid, array $ids): void {
   global $PUSH_QUEUE;
   if (!$ids || !gc_cfg()) return;
@@ -301,7 +303,7 @@ try {
     case 'expo_call': {
       $A = auth(); no_crew($A);
       global $PUSH_QUEUE;
-      out(call_send($A['sid'], (string)($in['job'] ?? ''), (string)($in['cid'] ?? '')));
+      $r = call_send($A['sid'], (string)($in['job'] ?? ''), (string)($in['cid'] ?? '')); call_touched(); out($r);
     }
 
     case 'my_calls': { $A = auth(); out(['calls' => calls_for_user($A['uid'])]); }

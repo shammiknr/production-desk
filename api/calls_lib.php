@@ -36,6 +36,28 @@ function call_notify(int $uid, string $title, string $body): void {
   } catch (Throwable $e) { error_log('[production-desk calls] ' . $e->getMessage()); }
 }
 
+/** The studio a call lands in: the one the freelancer owns (else their first studio). */
+function call_target_sid(int $uid): int {
+  $q = db()->prepare("SELECT studio_id FROM pd_members WHERE user_id = ? ORDER BY (role = 'owner') DESC, studio_id LIMIT 1"); $q->execute([$uid]);
+  return (int)$q->fetchColumn();
+}
+function call_job_id(int $callId): string { return 'xc' . $callId; }
+/** Put / update the call as a job in the freelancer's own Jobs list, labelled Exposing. Their own crew, kit and notes are kept. */
+function call_put_job(int $uid, int $callId, array $v, bool $cancelled): void {
+  global $SH_TOUCHED;
+  $sid = call_target_sid($uid); if (!$sid) return;
+  $id = call_job_id($callId);
+  $q = db()->prepare("SELECT data FROM pd_docs WHERE studio_id = ? AND col = 'jobs' AND id = ? AND deleted = 0"); $q->execute([$sid, $id]);
+  $old = json_decode((string)($q->fetchColumn() ?: 'null'), true);
+  $base = is_array($old) ? $old : ['status' => 'Confirmed', 'items' => [], 'vat' => 0, 'pays' => [], 'crew' => [], 'gear' => [], 'exp' => [], 'notes' => '', 'created' => now_ms()];
+  $job = array_merge($base, ['title' => $v['title'], 'type' => $v['type'], 'client' => 'Exposing – ' . $v['from'], 'date' => $v['date'], 'endDate' => $v['endDate'],
+    'time' => $v['time'], 'endTime' => $v['endTime'], 'location' => $v['location'], 'exposing' => ['from' => $v['from'], 'role' => $v['role'], 'call' => $callId, 'cancelled' => $cancelled]]);
+  if ($cancelled) $job['status'] = 'Lost';
+  elseif (($old['status'] ?? '') === 'Lost' && !empty($old['exposing']['cancelled'])) $job['status'] = 'Confirmed';
+  put_doc(['sid' => $sid, 'uid' => 0], 'jobs', $id, $job);
+  $SH_TOUCHED[] = [$sid, $id];
+}
+
 /** Send (or re-send) an exposing call in the app. Returns ['in_app' => bool, 'name' => login name]. */
 function call_send(int $sid, string $jobId, string $cid): array {
   ensure_calls();
@@ -52,6 +74,8 @@ function call_send(int $sid, string $jobId, string $cid): array {
   db()->prepare('INSERT INTO pd_calls (from_sid, job_id, cid, to_uid, status, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)
                  ON DUPLICATE KEY UPDATE status = VALUES(status), data = VALUES(data), updated_at = VALUES(updated_at)')
     ->execute([$sid, $jobId, $cid, (int)$u['id'], 'active', json_encode($v, JSON_UNESCAPED_UNICODE), $t, $t]);
+  $q = db()->prepare('SELECT id FROM pd_calls WHERE from_sid = ? AND job_id = ? AND cid = ? AND to_uid = ?'); $q->execute([$sid, $jobId, $cid, (int)$u['id']]);
+  call_put_job((int)$u['id'], (int)$q->fetchColumn(), $v, false);
   call_notify((int)$u['id'], 'Exposing call from ' . $from, $v['title'] . ($v['date'] ? ' · ' . call_date($v['date']) : '') . ($v['role'] ? ' · ' . $v['role'] : ''));
   return ['in_app' => true, 'name' => (string)$u['name']];
 }
@@ -69,12 +93,14 @@ function calls_sync_job(int $sid, string $jobId, ?array $job): array {
       if ($c['status'] === 'cancelled') continue;
       db()->prepare('UPDATE pd_calls SET status = ?, updated_at = ? WHERE id = ?')->execute(['cancelled', $t, $c['id']]);
       $old = json_decode((string)$c['data'], true) ?: [];
+      call_put_job((int)$c['to_uid'], (int)$c['id'], $old + ['title' => 'Shoot', 'type' => '', 'date' => '', 'endDate' => '', 'time' => '', 'endTime' => '', 'location' => '', 'role' => '', 'from' => $from], true);
       $out[] = [(int)$c['to_uid'], 'Call cancelled by ' . $from, (string)($old['title'] ?? 'Shoot') . ' is no longer needed'];
       continue;
     }
     $json = json_encode(call_view($job, $row, $from), JSON_UNESCAPED_UNICODE);
     if ($json === $c['data'] && $c['status'] === 'active') continue;
     db()->prepare('UPDATE pd_calls SET status = ?, data = ?, updated_at = ? WHERE id = ?')->execute(['active', $json, $t, $c['id']]);
+    call_put_job((int)$c['to_uid'], (int)$c['id'], call_view($job, $row, $from), false);
     $out[] = [(int)$c['to_uid'], 'Call updated by ' . $from, (string)($job['title'] ?? 'Shoot') . (!empty($job['date']) ? ' · ' . call_date((string)$job['date']) : '')];
   }
   return $out;

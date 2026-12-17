@@ -101,8 +101,9 @@ EXPOSING CALLS (freelancers)
   the email they log in with.
 - On a job, the "Exposing calls" card has a Call button for each freelancer: it sends date, time, place and
   role on WhatsApp (and in their app if the email matches a login). No prices or client details.
-- Mark their answer: Called / Confirmed / Declined. Freelancers see calls under More → Exposing calls and can
-  tap "Add to my jobs". Changing the job updates their call; removing them or cancelling the job cancels it.
+- Mark their answer: Called / Confirmed / Declined. If the freelancer uses the app, the call goes straight into
+  their Jobs list and calendar, labelled "Exposing". Jobs → "Exposing" filter shows calls you sent and got.
+  Changing the job updates their copy; removing them or cancelling the job cancels it.
 
 AUTOMATIC APP UPDATES (no cPanel, no zip)
 - One time, in the app: More → App updates (only the first account created on the server sees it).
@@ -178,7 +179,7 @@ SELLING IT TO OTHER STUDIOS
 
 UPDATING THE APP LATER
 1. Upload the new index.html (and any other changed files), replacing the old ones.
-2. Edit sw.js and raise the number in  pd-v43  (pd-v44, pd-v45 …) so phones load the new version.
+2. Edit sw.js and raise the number in  pd-v44  (pd-v45, pd-v46 …) so phones load the new version.
 Never replace api/config.php – it holds your database password.
 
 
